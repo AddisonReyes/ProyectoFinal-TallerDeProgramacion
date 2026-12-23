@@ -9,6 +9,8 @@ from app.routers.health import router as health_router
 from app.routers.auth import router as auth_router
 from app.routers.users import router as users_router
 from app.routers.customers import router as customers_router
+from app.routers.categories import router as categories_router
+from app.routers.products import router as products_router
 from app.core.security import secret
 
 
@@ -35,3 +37,5 @@ app.include_router(health_router, prefix="/api")
 app.include_router(auth_router, prefix="/api/auth", tags=["auth"])
 app.include_router(users_router, prefix="/api/users", tags=["users"])
 app.include_router(customers_router, prefix="/api/customers", tags=["customers"])
+app.include_router(categories_router, prefix="/api/categories", tags=["categories"])
+app.include_router(products_router, prefix="/api/products", tags=["products"])
