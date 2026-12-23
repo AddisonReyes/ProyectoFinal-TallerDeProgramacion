@@ -57,7 +57,7 @@ docker compose exec backend python -m app.create_admin
 
 Abra `/login`; después de iniciar sesión se mostrará `/dashboard`. La gestión de usuarios está en `/users` y requiere el rol administrador. El comando de creación inicial se niega a crear otro administrador si ya existe uno activo. Las contraseñas deben tener al menos 12 caracteres.
 
-El layout de las rutas privadas incluye navegación adaptable, menú de usuario, cambio de contraseña y cierre de sesión. El cajero ve Inicio, Punto de venta, Clientes, Productos y Facturas; Categorías, Reportes y Usuarios se muestran solo al administrador. El historial completo de facturas y los reportes siguen pendientes.
+El layout de las rutas privadas incluye navegación adaptable, menú de usuario, cambio de contraseña y cierre de sesión. El cajero ve Inicio, Punto de venta, Clientes, Productos y Facturas; Categorías, Reportes y Usuarios se muestran solo al administrador. Los reportes siguen pendientes.
 
 ## Clientes
 
@@ -123,3 +123,9 @@ docker compose down
 Para regenerar únicamente ese volumen sin borrar SQLite, detenga los servicios con `docker compose down`, busque el nombre exacto del volumen con `docker volume ls` y elimine solo el volumen del proyecto que termina en `_frontend_node_modules` mediante `docker volume rm NOMBRE_DEL_VOLUMEN`. Luego ejecute `docker compose up --build`.
 
 Si la carpeta todavía no es un repositorio, ejecute `git init` en su raíz para comenzar a usar Git.
+
+## Historial y anulación de facturas
+
+En `/invoices` se consultan las facturas con búsqueda por número, cliente o documento, filtros por fechas, estado y método de pago, orden y paginación. El administrador puede filtrar por ID de cajero y consultar todas las facturas; el cajero solo puede acceder a las propias. El detalle `/invoices/{id}` muestra las líneas, importes, pago y datos de anulación. Desde el historial y el detalle se puede descargar o imprimir el PDF; también se puede imprimir después de emitir una venta en `/pos`.
+
+Solo un administrador puede anular una factura emitida, proporcionando un motivo. La operación reintegra el inventario en la misma transacción y no realiza reembolsos. La API ofrece `GET /api/invoices` con parámetros `search`, `date_from`, `date_to`, `status`, `payment_method`, `user_id`, `page`, `page_size`, `sort` y `order`; `GET /api/invoices/{id}`, `GET /api/invoices/{id}/pdf` y `POST /api/invoices/{id}/cancel`. La anulación requiere sesión de administrador, origen autorizado y CSRF. Las fechas del filtro y de la interfaz corresponden a República Dominicana.

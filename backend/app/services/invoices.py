@@ -119,7 +119,7 @@ def authorized_invoice(db: Session, user: User, invoice_id: int):
 def list_invoices(db: Session, user: User, search: str, date_from: date | None, date_to: date | None,
                   status: str | None, payment_method: str | None, user_id: int | None,
                   page: int, page_size: int, sort: str, order: str):
-    from sqlalchemy import func, or_
+    from sqlalchemy import String, cast, func, or_
     if user.role != "admin" and user_id is not None:
         raise HTTPException(status_code=403, detail="El filtro de usuario requiere administrador")
     if date_from and date_to and date_from > date_to:
@@ -141,10 +141,10 @@ def list_invoices(db: Session, user: User, search: str, date_from: date | None, 
         query = query.where(or_(*conditions))
     if date_from:
         start = datetime.combine(date_from, time.min, DOMINICAN_TIME).astimezone(timezone.utc).replace(tzinfo=None)
-        query = query.where(Invoice.issued_at >= start)
+        query = query.where(cast(Invoice.issued_at, String) >= start.strftime("%Y-%m-%d %H:%M:%S"))
     if date_to:
         end = datetime.combine(date_to + timedelta(days=1), time.min, DOMINICAN_TIME).astimezone(timezone.utc).replace(tzinfo=None)
-        query = query.where(Invoice.issued_at < end)
+        query = query.where(cast(Invoice.issued_at, String) < end.strftime("%Y-%m-%d %H:%M:%S"))
     if status:
         query = query.where(Invoice.status == status)
     if payment_method:

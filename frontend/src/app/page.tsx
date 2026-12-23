@@ -1,5 +1,20 @@
-import { HealthStatus } from "@/components/health-status";
+"use client";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { ErrorState, LoadingState } from "@/components/ui";
+import { ApiError } from "@/services/api";
+import { currentUser } from "@/services/auth";
 
 export default function Home() {
-  return <main className="mx-auto max-w-2xl px-6 py-20"><h1 className="text-3xl font-bold">Punto de venta</h1><p className="mt-3 text-slate-600">Estado del entorno de desarrollo</p><HealthStatus /></main>;
+  const router = useRouter(); const [error, setError] = useState(false);
+  useEffect(() => {
+    let active = true;
+    currentUser().then(() => { if (active) router.replace("/dashboard"); }).catch((e: unknown) => {
+      if (!active) return;
+      if (e instanceof ApiError && e.status === 401) router.replace("/login");
+      else setError(true);
+    });
+    return () => { active = false; };
+  }, [router]);
+  return <main className="mx-auto max-w-2xl p-8">{error ? <ErrorState message="No se pudo verificar la sesión. Compruebe la conexión y vuelva a intentarlo." onRetry={() => window.location.reload()} /> : <LoadingState message="Verificando sesión…" />}</main>;
 }

@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Minus, Plus, Trash2 } from "lucide-react";
 import { Button, EmptyState, ErrorState, Input, LoadingState, Modal, PageHeader, Pagination, SearchInput, Select } from "@/components/ui";
@@ -6,7 +6,7 @@ import { useSession } from "@/hooks/session-context";
 import { ApiError } from "@/services/api";
 import { allCategories, listProducts } from "@/services/catalog";
 import { listCustomers } from "@/services/customers";
-import { downloadReceipt, emitSale, previewSale } from "@/services/invoices";
+import { emitSale, previewSale, printReceipt, saveReceipt } from "@/services/invoices";
 import { formatMoney } from "@/types/catalog";
 import type { Category, Page, Product } from "@/types/catalog";
 import type { Customer } from "@/types/customer";
@@ -141,8 +141,12 @@ export default function PosPage() {
     void submitPending(pending);
   }
   async function download(invoice: Invoice) {
-    try { const blob = await downloadReceipt(invoice.id); const url = URL.createObjectURL(blob); const link = document.createElement("a"); link.href = url; link.download = `${invoice.invoice_number}.pdf`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
+    try { await saveReceipt(invoice.id, invoice.invoice_number); }
     catch (error) { setNotice(error instanceof ApiError ? error.message : "No se pudo descargar el comprobante"); }
+  }
+  async function print(invoice: Invoice) {
+    try { await printReceipt(invoice.id); }
+    catch (error) { setNotice(error instanceof ApiError ? error.message : "No se pudo imprimir el comprobante"); }
   }
   const amountReceived = toCents(received);
   const selectedCustomers = customer && !customers.some(item => item.id === customer.id) ? [customer, ...customers] : customers;
@@ -151,7 +155,7 @@ export default function PosPage() {
     {recovery.error && <div className="mb-4"><ErrorState message={recovery.error} /></div>}
     {recovery.pending && <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900"><span>Hay una venta pendiente de confirmar. Reintente para recuperar el resultado sin duplicarla.</span><Button loading={busy} onClick={() => { if (recovery.pending) void submitPending(recovery.pending); }}>Reintentar venta pendiente</Button></div>}
     {notice && <div className="mb-4"><ErrorState message={notice} /></div>}
-    {receipt && <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900"><span>Venta emitida: <strong>{receipt.invoice_number}</strong> · {formatMoney(receipt.total)}</span><div className="flex gap-2"><Button variant="secondary" onClick={() => void download(receipt)}>Descargar comprobante PDF</Button><Button variant="ghost" onClick={() => { try { sessionStorage.removeItem(`${pendingKey}.receipt`); } catch { /* El comprobante seguirá disponible en esta pestaña. */ } setReceipt(null); }}>Nueva venta</Button></div></div>}
+    {receipt && <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900"><span>Venta emitida: <strong>{receipt.invoice_number}</strong> · {formatMoney(receipt.total)}</span><div className="flex gap-2"><Button variant="secondary" onClick={() => void download(receipt)}>Descargar comprobante PDF</Button><Button variant="secondary" onClick={() => void print(receipt)}>Imprimir comprobante</Button><Button variant="ghost" onClick={() => { try { sessionStorage.removeItem(`${pendingKey}.receipt`); } catch { /* El comprobante seguirá disponible en esta pestaña. */ } setReceipt(null); }}>Nueva venta</Button></div></div>}
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(440px,0.9fr)]"><section aria-labelledby="products-title" className="min-w-0 rounded border border-slate-200 bg-white"><div className="border-b border-slate-200 p-4"><h2 id="products-title" className="text-sm font-semibold">Productos</h2><div className="mt-4 grid gap-3 sm:grid-cols-2"><SearchInput label="Buscar producto" placeholder="Código o nombre" value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} /><Select label="Categoría" value={category} onChange={e => { setCategory(e.target.value); setPage(1); }}><option value="">Todas las categorías</option>{categories.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></div></div>
       {productError ? <div className="p-4"><ErrorState message={productError} onRetry={() => void loadProducts()} /></div> : !products ? <LoadingState /> : products.items.length === 0 ? <EmptyState title="No se encontraron productos" /> : <><div className="divide-y divide-slate-100">{products.items.map(product => <div key={product.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"><div className="min-w-0"><p className="text-sm font-medium text-slate-900">{product.name}</p><p className="mt-1 text-xs text-slate-500">{product.code} · Existencias: {product.stock}{product.availability === "out_of_stock" && <span className="ml-2 text-red-700">Agotado</span>}</p></div><div className="flex items-center gap-3"><span className="text-sm font-semibold">{formatMoney(product.sale_price)}</span><Button variant="secondary" disabled={locked || product.availability === "out_of_stock"} onClick={() => add(product)} aria-label={`Agregar ${product.name}`}><Plus className="h-4 w-4" />Agregar</Button></div></div>)}</div><div className="px-4"><Pagination page={page} pageSize={products.page_size} total={products.total} onPageChange={setPage} /></div></>}
     </section><section id="venta" aria-labelledby="sale-title" className="min-w-0 scroll-mt-20 rounded border border-slate-200 bg-white xl:sticky xl:top-20"><div className="border-b border-slate-200 p-4"><h2 id="sale-title" className="text-sm font-semibold">Venta</h2><div className="mt-4 grid gap-3 sm:grid-cols-2"><SearchInput label="Buscar cliente" placeholder="Nombre o documento" value={customerSearch} disabled={locked} onChange={e => setCustomerSearch(e.target.value)} /><Select label="Cliente" value={customer?.id ?? ""} disabled={locked} onChange={e => setCustomer(selectedCustomers.find(item => item.id === Number(e.target.value)) ?? null)}><option value="">Seleccione un cliente</option>{selectedCustomers.map(item => <option key={item.id} value={item.id}>{item.name}{item.document_number ? ` · ${item.document_number}` : ""}</option>)}</Select></div>{customerError && <p role="alert" className="mt-2 text-xs text-red-700">{customerError}</p>}</div>
