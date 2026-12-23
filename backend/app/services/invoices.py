@@ -1,19 +1,22 @@
 import hashlib
 import json
 import os
-from datetime import datetime, timedelta, timezone
+import re
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 
 import jwt
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from zoneinfo import ZoneInfo
 
 from app.core.security import secret
 from app.models import Customer, InventoryMovement, Invoice, InvoiceDetail, InvoiceSequence, Product, User
 from app.schemas.invoice import InvoiceCreate, PreviewRequest
 
 MAX_CENTS = 99999999999999
+DOMINICAN_TIME = ZoneInfo("America/Santo_Domingo")
 
 
 def normalize_items(items):
@@ -95,6 +98,8 @@ def serialize(invoice: Invoice):
             "user_id": invoice.user_id, "cashier_name": invoice.cashier_name or "Usuario",
             "establishment_name": invoice.establishment_name or "Punto de venta", "issued_at": invoice.issued_at,
             "payment_method": invoice.payment_method, "payment_received": invoice.payment_received, "change_due": invoice.change_due,
+            "cancelled_at": invoice.cancelled_at, "cancellation_reason": invoice.cancellation_reason,
+            "cancelled_by_user_id": invoice.cancelled_by_user_id, "cancelled_by_name": invoice.cancelled_by_name,
             "status": invoice.status, "subtotal": int(invoice.subtotal), "discount": int(invoice.discount),
             "tax_amount": int(invoice.tax_amount), "total": int(invoice.total),
             "lines": [{"product_id": row.product_id, "product_name": row.product_name, "quantity": row.quantity,
@@ -104,11 +109,55 @@ def serialize(invoice: Invoice):
 
 def authorized_invoice(db: Session, user: User, invoice_id: int):
     invoice = db.get(Invoice, invoice_id)
-    if not invoice:
+    if not invoice or not invoice.is_sealed:
         raise HTTPException(status_code=404, detail="Factura no encontrada")
     if user.role != "admin" and invoice.user_id != user.id:
         raise HTTPException(status_code=403, detail="No tiene acceso a esta factura")
     return invoice
+
+
+def list_invoices(db: Session, user: User, search: str, date_from: date | None, date_to: date | None,
+                  status: str | None, payment_method: str | None, user_id: int | None,
+                  page: int, page_size: int, sort: str, order: str):
+    from sqlalchemy import func, or_
+    if user.role != "admin" and user_id is not None:
+        raise HTTPException(status_code=403, detail="El filtro de usuario requiere administrador")
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(status_code=422, detail="La fecha inicial no puede ser posterior a la final")
+    if date_to == date.max:
+        raise HTTPException(status_code=422, detail="La fecha final está fuera del rango permitido")
+    query = select(Invoice).where(Invoice.is_sealed.is_(True))
+    if user.role != "admin":
+        query = query.where(Invoice.user_id == user.id)
+    elif user_id is not None:
+        query = query.where(Invoice.user_id == user_id)
+    if search.strip():
+        term = search.strip().lower()
+        document = re.sub(r"[\s-]", "", search)
+        conditions = [func.lower(Invoice.invoice_number).contains(term, autoescape=True),
+                      func.lower(Invoice.customer_name).contains(term, autoescape=True)]
+        if document:
+            conditions.append(Invoice.customer_document.contains(document, autoescape=True))
+        query = query.where(or_(*conditions))
+    if date_from:
+        start = datetime.combine(date_from, time.min, DOMINICAN_TIME).astimezone(timezone.utc).replace(tzinfo=None)
+        query = query.where(Invoice.issued_at >= start)
+    if date_to:
+        end = datetime.combine(date_to + timedelta(days=1), time.min, DOMINICAN_TIME).astimezone(timezone.utc).replace(tzinfo=None)
+        query = query.where(Invoice.issued_at < end)
+    if status:
+        query = query.where(Invoice.status == status)
+    if payment_method:
+        query = query.where(Invoice.payment_method == payment_method)
+    total = db.scalar(select(func.count()).select_from(query.subquery()))
+    column = Invoice.issued_at if sort == "issued_at" else Invoice.total
+    query = query.order_by(column.desc() if order == "desc" else column.asc(), Invoice.id.desc())
+    items = db.scalars(query.offset((page - 1) * page_size).limit(page_size)).all()
+    return {"items": [{"id": item.id, "invoice_number": item.invoice_number, "issued_at": item.issued_at,
+                        "customer_name": item.customer_name or "Cliente", "customer_document": item.customer_document,
+                        "user_id": item.user_id, "cashier_name": item.cashier_name or "Usuario", "total": int(item.total),
+                        "payment_method": item.payment_method, "status": item.status} for item in items],
+            "total": total, "page": page, "page_size": page_size}
 
 
 def emit(db: Session, actor: User, body: InvoiceCreate, idempotency_key: str):
@@ -124,7 +173,7 @@ def emit(db: Session, actor: User, body: InvoiceCreate, idempotency_key: str):
     fingerprint = input_fingerprint(body.customer_id, items, body.payment_method, body.payment_received)
     existing = db.scalar(select(Invoice).where(Invoice.idempotency_key == idempotency_key))
     if existing:
-        if existing.user_id != user.id or existing.request_hash != fingerprint:
+        if not existing.is_sealed or existing.user_id != user.id or existing.request_hash != fingerprint:
             raise HTTPException(status_code=409, detail="La clave de idempotencia ya corresponde a otra operación")
         return serialize(existing)
     try:
@@ -151,7 +200,7 @@ def emit(db: Session, actor: User, body: InvoiceCreate, idempotency_key: str):
             break
     name = os.getenv("ESTABLISHMENT_NAME", "Punto de venta").strip()[:200] or "Punto de venta"
     invoice = Invoice(invoice_number=invoice_number, customer_id=customer.id, user_id=user.id, **totals,
-                      payment_method=body.payment_method, status="issued", idempotency_key=idempotency_key,
+                      payment_method=body.payment_method, status="issued", is_sealed=False, idempotency_key=idempotency_key,
                       request_hash=fingerprint, payment_received=body.payment_received,
                       change_due=body.payment_received - totals["total"] if body.payment_method == "cash" else None,
                       customer_name=customer.name, customer_document=customer.document_number, customer_phone=customer.phone,
@@ -166,6 +215,8 @@ def emit(db: Session, actor: User, body: InvoiceCreate, idempotency_key: str):
         db.add(InventoryMovement(product_id=product.id, user_id=user.id, invoice_id=invoice.id, movement_type="exit",
                                  quantity=line["quantity"], previous_stock=previous, resulting_stock=product.stock,
                                  reason=f"Venta {invoice_number}"))
+    db.flush()
+    invoice.is_sealed = True
     db.commit()
     db.refresh(invoice)
     return serialize(invoice)

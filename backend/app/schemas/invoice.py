@@ -72,8 +72,37 @@ class InvoiceOut(BaseModel):
     payment_received: int | None
     change_due: int | None
     status: str
+    cancelled_at: datetime | None
+    cancellation_reason: str | None
+    cancelled_by_user_id: int | None
+    cancelled_by_name: str | None
     subtotal: int
     discount: int
     tax_amount: int
     total: int
     lines: list[LineOut]
+
+
+class CancelInvoice(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+class InvoiceSummary(BaseModel):
+    id: int
+    invoice_number: str
+    issued_at: datetime
+    customer_name: str
+    customer_document: str | None
+    user_id: int
+    cashier_name: str
+    total: int
+    payment_method: Literal["cash", "card", "transfer"]
+    status: Literal["issued", "cancelled"]
+
+
+class InvoicePage(BaseModel):
+    items: list[InvoiceSummary]
+    total: int
+    page: int
+    page_size: int

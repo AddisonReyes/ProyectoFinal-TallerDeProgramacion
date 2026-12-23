@@ -1,3 +1,4 @@
+from datetime import timezone
 from decimal import Decimal
 from io import BytesIO
 from xml.sax.saxutils import escape
@@ -9,7 +10,7 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from app.services.invoices import serialize
+from app.services.invoices import DOMINICAN_TIME, serialize
 
 
 def money(cents):
@@ -28,12 +29,20 @@ def make_receipt(invoice):
     def text(value, style=normal):
         return Paragraph(escape(str(value)).replace("\n", "<br/>"), style)
     story = [text(data["establishment_name"], styles["Title"]), text("COMPROBANTE INTERNO NO FISCAL", styles["Heading3"]), Spacer(1, 5 * mm)]
-    header = [[text("Factura"), text(data["invoice_number"]), text("Fecha (UTC)"), text(data["issued_at"].strftime("%d/%m/%Y %H:%M"))],
+    issued = data["issued_at"].replace(tzinfo=timezone.utc).astimezone(DOMINICAN_TIME)
+    header = [[text("Factura"), text(data["invoice_number"]), text("Fecha (RD)"), text(issued.strftime("%d/%m/%Y %H:%M"))],
               [text("Cliente"), text(data["customer_name"]), text("Documento"), text(data["customer_document"] or "—")],
               [text("Cajero"), text(data["cashier_name"]), text("Pago"), text({"cash": "Efectivo", "card": "Tarjeta", "transfer": "Transferencia"}[data["payment_method"]])]]
     header_table = Table(header, colWidths=[22 * mm, 70 * mm, 25 * mm, 55 * mm], hAlign="LEFT")
     header_table.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]))
     story.append(header_table)
+    if data["status"] == "cancelled":
+        cancelled_at = data["cancelled_at"]
+        local_date = cancelled_at.replace(tzinfo=timezone.utc).astimezone(DOMINICAN_TIME).strftime("%d/%m/%Y %H:%M") if cancelled_at else "No disponible"
+        story.extend([Spacer(1, 3 * mm), text("ANULADA", styles["Heading2"]),
+                      text(f"Fecha de anulación (RD): {local_date}"),
+                      text(f"Responsable: {data['cancelled_by_name'] or 'No disponible'}"),
+                      text(f"Motivo: {data['cancellation_reason'] or 'No disponible'}")])
     if data["customer_phone"] or data["customer_email"]:
         story.append(text(f"Teléfono: {data['customer_phone'] or '—'}   |   Correo: {data['customer_email'] or '—'}"))
     if data["customer_address"]:

@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, Numeric, String, func, text
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, Numeric, String, func, text, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -35,6 +35,10 @@ class Invoice(TimestampMixin, Base):
     payment_method: Mapped[str] = mapped_column(String(20), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="issued")
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime)
+    cancellation_reason: Mapped[str | None] = mapped_column(String(1000))
+    cancelled_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
+    cancelled_by_name: Mapped[str | None] = mapped_column(String(200))
+    is_sealed: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=true())
     idempotency_key: Mapped[str | None] = mapped_column(String(128))
     request_hash: Mapped[str | None] = mapped_column(String(64))
     payment_received: Mapped[int | None] = mapped_column(Integer)
@@ -47,5 +51,5 @@ class Invoice(TimestampMixin, Base):
     cashier_name: Mapped[str | None] = mapped_column(String(200))
     establishment_name: Mapped[str | None] = mapped_column(String(200))
     customer: Mapped["Customer"] = relationship(back_populates="invoices")
-    user: Mapped["User"] = relationship(back_populates="invoices")
+    user: Mapped["User"] = relationship(back_populates="invoices", foreign_keys=[user_id])
     details: Mapped[list["InvoiceDetail"]] = relationship(back_populates="invoice", passive_deletes="all", order_by="InvoiceDetail.id")

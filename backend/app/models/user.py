@@ -18,4 +18,4 @@ class User(TimestampMixin, Base):
     role: Mapped[str] = mapped_column(String(20), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean(create_constraint=True, name="ck_users_is_active"), server_default=true(), nullable=False)
     session_version: Mapped[int] = mapped_column(nullable=False, server_default="0")
-    invoices: Mapped[list["Invoice"]] = relationship(back_populates="user", passive_deletes="all")
+    invoices: Mapped[list["Invoice"]] = relationship(back_populates="user", passive_deletes="all", foreign_keys="Invoice.user_id")
