@@ -36,7 +36,11 @@ Al cambiar el origen público, actualice también `CORS_ORIGINS`. Las variables 
 - `backend/migrations`: configuración y futuras revisiones de Alembic; `backend/tests`: pruebas.
 - `docker-compose.yml`: servicios, red y volúmenes de desarrollo.
 
-No hay modelos ni migraciones de negocio en esta fase. Al añadir modelos, impórtelos en `app.models` para que Alembic los detecte.
+Los modelos y la migración inicial incluyen usuarios, clientes, categorías, productos y facturas con sus detalles. Para aplicar el esquema después de iniciar los servicios, ejecute `docker compose exec backend alembic upgrade head`. No se crean usuarios ni datos iniciales automáticamente. Al añadir modelos, impórtelos en `app.models` para que Alembic los detecte.
+
+Las relaciones existentes restringen la eliminación de registros referenciados; utilice `is_active` para desactivar usuarios, clientes, categorías y productos. Los detalles guardan nombre, precio y tasa de impuesto independientes del producto; la futura lógica de facturación deberá copiarlos al emitir la factura. Los clientes, usuarios y categorías son obligatorios en sus respectivas relaciones. Los datos de contacto del cliente son opcionales y su documento no es único.
+
+Los importes usan `Numeric(14, 2)`, las cantidades `Numeric(14, 3)` y las tasas `Numeric(5, 2)`; SQLite no impone precisión ni escala de `NUMERIC`, por lo que la futura capa de aplicación debe validar escala y efectuar cálculos y redondeos con `Decimal`. Las fechas se almacenan sin zona horaria; los valores generados por SQLite son UTC. `updated_at` se actualiza automáticamente mediante SQLAlchemy, pero no con SQL directo. La base valida rangos y referencias, no calcula totales ni impide editar manualmente detalles históricos.
 
 ## Comandos útiles
 
