@@ -1,7 +1,8 @@
 const baseUrl = typeof window === "undefined" ? (process.env.API_INTERNAL_URL ?? "http://localhost:8000") : (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000");
 let csrfToken: string | null = null;
 export function setCsrfToken(value: string | null) { csrfToken = value; }
-export class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
+export type ValidationIssue = { loc: (string | number)[]; msg: string };
+export class ApiError extends Error { constructor(public status: number, message: string, public validationIssues: ValidationIssue[] = []) { super(message); } }
 export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers);
   const method = (options.method ?? "GET").toUpperCase();
@@ -11,7 +12,8 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
   if (!response.ok) {
     if (response.status === 401 && path !== "/api/auth/login" && typeof window !== "undefined") { setCsrfToken(null); window.location.assign("/login"); }
     const body = await response.json().catch(() => ({}));
-    throw new ApiError(response.status, typeof body.detail === "string" ? body.detail : "No se pudo completar la solicitud");
+    const fallback = response.status === 403 ? "No tiene permiso para realizar esta acción" : response.status === 404 ? "El registro no existe o ya no está disponible" : response.status === 422 ? "Revise los datos introducidos" : "No se pudo completar la solicitud";
+    throw new ApiError(response.status, typeof body.detail === "string" ? body.detail : fallback, Array.isArray(body.detail) ? body.detail : []);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;

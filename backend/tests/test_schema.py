@@ -27,10 +27,10 @@ def migrated_db(tmp_path):
 
 def insert_example(db):
     db.execute("INSERT INTO users (id, username, password_hash, full_name, role) VALUES (1, 'ana', 'hash', 'Ana', 'admin')")
-    db.execute("INSERT INTO customers (id, name) VALUES (1, 'Cliente')")
+    db.execute("INSERT INTO customers (id, name) VALUES (42, 'Cliente')")
     db.execute("INSERT INTO categories (id, name) VALUES (1, 'General')")
     db.execute("INSERT INTO products (id, category_id, code, name, purchase_price, sale_price, tax_rate) VALUES (1, 1, 'P1', 'Original', 5, 10, 18)")
-    db.execute("INSERT INTO invoices (id, invoice_number, customer_id, user_id, subtotal, tax_amount, total, payment_method) VALUES (1, 'F1', 1, 1, 10, 1.8, 11.8, 'cash')")
+    db.execute("INSERT INTO invoices (id, invoice_number, customer_id, user_id, subtotal, tax_amount, total, payment_method) VALUES (1, 'F1', 42, 1, 10, 1.8, 11.8, 'cash')")
     db.execute("INSERT INTO invoice_details (id, invoice_id, product_id, product_name, quantity, unit_price, tax_rate, tax_amount, total) VALUES (1, 1, 1, 'Original', 1, 10, 18, 1.8, 11.8)")
     db.commit()
 

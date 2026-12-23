@@ -41,7 +41,7 @@ Al cambiar el origen público, actualice también `CORS_ORIGINS`. Las variables 
 
 Los modelos y la migración inicial incluyen usuarios, clientes, categorías, productos y facturas con sus detalles. Para aplicar el esquema después de iniciar los servicios, ejecute `docker compose exec backend alembic upgrade head`. No se crean usuarios ni datos iniciales automáticamente. Al añadir modelos, impórtelos en `app.models` para que Alembic los detecte.
 
-Las relaciones existentes restringen la eliminación de registros referenciados; utilice `is_active` para desactivar usuarios, clientes, categorías y productos. Los detalles guardan nombre, precio y tasa de impuesto independientes del producto; la futura lógica de facturación deberá copiarlos al emitir la factura. Los clientes, usuarios y categorías son obligatorios en sus respectivas relaciones. Los datos de contacto del cliente son opcionales y su documento no es único.
+Las relaciones existentes restringen la eliminación de registros referenciados; utilice `is_active` para desactivar usuarios, clientes, categorías y productos. Los detalles guardan nombre, precio y tasa de impuesto independientes del producto; la futura lógica de facturación deberá copiarlos al emitir la factura. Los clientes, usuarios y categorías son obligatorios en sus respectivas relaciones.
 
 Los importes usan `Numeric(14, 2)`, las cantidades `Numeric(14, 3)` y las tasas `Numeric(5, 2)`; SQLite no impone precisión ni escala de `NUMERIC`, por lo que la futura capa de aplicación debe validar escala y efectuar cálculos y redondeos con `Decimal`. Las fechas se almacenan sin zona horaria; los valores generados por SQLite son UTC. `updated_at` se actualiza automáticamente mediante SQLAlchemy, pero no con SQL directo. La base valida rangos y referencias, no calcula totales ni impide editar manualmente detalles históricos.
 
@@ -56,7 +56,15 @@ docker compose exec backend python -m app.create_admin
 
 Abra `/login`; después de iniciar sesión se mostrará `/dashboard`. La gestión de usuarios está en `/users` y requiere el rol administrador. El comando de creación inicial se niega a crear otro administrador si ya existe uno activo. Las contraseñas deben tener al menos 12 caracteres.
 
-El layout de las rutas privadas incluye navegación adaptable, menú de usuario, cambio de contraseña y cierre de sesión. El cajero ve Inicio, Punto de venta, Clientes, Productos y Facturas; Categorías, Reportes y Usuarios se muestran solo al administrador. Los módulos distintos de Usuarios son páginas pendientes y no implementan operaciones de negocio. El backend sigue siendo responsable de autorizar cada operación cuando se implementen esos módulos.
+El layout de las rutas privadas incluye navegación adaptable, menú de usuario, cambio de contraseña y cierre de sesión. El cajero ve Inicio, Punto de venta, Clientes, Productos y Facturas; Categorías, Reportes y Usuarios se muestran solo al administrador. Los módulos distintos de Usuarios y Clientes son páginas pendientes y no implementan operaciones de negocio. El backend sigue siendo responsable de autorizar cada operación cuando se implementen esos módulos.
+
+## Clientes
+
+La ruta `/customers` permite a administradores y cajeros consultar, registrar, editar, desactivar y reactivar clientes. El nombre es obligatorio; documento, teléfono, correo y dirección son opcionales. El documento debe contener 9 dígitos para RNC u 11 para cédula; se eliminan espacios y guiones y no se admiten duplicados, incluso entre clientes desactivados. Se valida el formato del correo. No se verifican dígitos de control ni se consulta un registro externo. Las facturas conservan su relación con clientes desactivados.
+
+La migración crea el cliente protegido `Consumidor final` si no existe. Si encuentra exactamente un cliente con ese nombre, lo reutiliza y activa; si encuentra varios o documentos inválidos o duplicados después de normalizarlos, se detiene para que se revisen los registros existentes. Haga una copia de seguridad del volumen antes de migrar una base con datos, corrija los conflictos indicados y ejecute `docker compose exec backend alembic upgrade head`. La identificación especial impide desactivarlo o cambiar su nombre.
+
+La API ofrece `GET /api/customers`, `GET /api/customers/{id}`, `POST /api/customers`, `PATCH /api/customers/{id}`, `DELETE /api/customers/{id}` y `PATCH /api/customers/{id}/activate`. El listado acepta `search`, `is_active`, `page`, `page_size`, `sort` (`name` o `created_at`) y `order` (`asc` o `desc`). Todas las rutas requieren sesión; las modificaciones requieren además origen autorizado y el encabezado CSRF descrito más abajo.
 
 La API usa `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` y `POST /api/auth/change-password`. El mantenimiento usa `GET /api/users`, `GET /api/users/{id}`, `POST /api/users`, `PATCH /api/users/{id}` y `DELETE /api/users/{id}`. La lista admite `search`, `role`, `is_active`, `page` y `page_size`. Todas las operaciones de usuarios requieren administrador; el cajero no puede acceder a ellas. Los demás permisos de negocio se aplicarán cuando existan esos módulos.
 
