@@ -4,5 +4,6 @@ from app.models.invoice import Invoice
 from app.models.invoice_detail import InvoiceDetail
 from app.models.product import Product
 from app.models.user import User
+from app.models.auth_session import AuthSession
 
-__all__ = ["Category", "Customer", "Invoice", "InvoiceDetail", "Product", "User"]
+__all__ = ["Category", "Customer", "Invoice", "InvoiceDetail", "Product", "User", "AuthSession"]
