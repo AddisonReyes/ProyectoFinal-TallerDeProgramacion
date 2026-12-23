@@ -57,7 +57,7 @@ docker compose exec backend python -m app.create_admin
 
 Abra `/login`; después de iniciar sesión se mostrará `/dashboard`. La gestión de usuarios está en `/users` y requiere el rol administrador. El comando de creación inicial se niega a crear otro administrador si ya existe uno activo. Las contraseñas deben tener al menos 12 caracteres.
 
-El layout de las rutas privadas incluye navegación adaptable, menú de usuario, cambio de contraseña y cierre de sesión. El cajero ve Inicio, Punto de venta, Clientes, Productos y Facturas; Categorías, Reportes y Usuarios se muestran solo al administrador. Los reportes siguen pendientes.
+El layout de las rutas privadas incluye navegación adaptable, menú de usuario, cambio de contraseña y cierre de sesión. El cajero ve Inicio, Punto de venta, Clientes, Productos y Facturas; Categorías, Reportes y Usuarios se muestran solo al administrador.
 
 ## Clientes
 
@@ -129,3 +129,15 @@ Si la carpeta todavía no es un repositorio, ejecute `git init` en su raíz para
 En `/invoices` se consultan las facturas con búsqueda por número, cliente o documento, filtros por fechas, estado y método de pago, orden y paginación. El administrador puede filtrar por ID de cajero y consultar todas las facturas; el cajero solo puede acceder a las propias. El detalle `/invoices/{id}` muestra las líneas, importes, pago y datos de anulación. Desde el historial y el detalle se puede descargar o imprimir el PDF; también se puede imprimir después de emitir una venta en `/pos`.
 
 Solo un administrador puede anular una factura emitida, proporcionando un motivo. La operación reintegra el inventario en la misma transacción y no realiza reembolsos. La API ofrece `GET /api/invoices` con parámetros `search`, `date_from`, `date_to`, `status`, `payment_method`, `user_id`, `page`, `page_size`, `sort` y `order`; `GET /api/invoices/{id}`, `GET /api/invoices/{id}/pdf` y `POST /api/invoices/{id}/cancel`. La anulación requiere sesión de administrador, origen autorizado y CSRF. Las fechas del filtro y de la interfaz corresponden a República Dominicana.
+
+## Dashboard y reportes
+
+`/dashboard` muestra ventas, facturas vigentes, ticket promedio y anulaciones del período, junto con evolución diaria, cinco productos más vendidos, métodos de pago y últimas facturas. Los administradores ven todas las ventas; los cajeros solo ven las propias y disponen de accesos directos. Los clientes y productos activos y los productos activos con stock bajo o agotado reflejan el estado actual, independientemente del período.
+
+El selector usa por defecto los últimos 30 días, incluidos hoy y el primer día, y ofrece hoy, ayer, siete días, mes actual, mes anterior y rango personalizado. Los extremos son inclusivos y se interpretan en `America/Santo_Domingo`. Una semana comienza el lunes. Los períodos sin ventas muestran valores cero o tablas vacías.
+
+`/reports` está reservado a administradores y ofrece ventas agrupadas por día, semana o mes, productos, clientes, métodos de pago e inventario actual, incluidos productos inactivos. Seleccione el período y la agrupación y pulse CSV o PDF para exportar el informe visible; inventario siempre usa el estado actual. Los archivos incluyen período, fecha de generación y totales; el CSV incorpora BOM UTF-8 y protege las celdas de texto contra fórmulas. El PDF se pagina con ReportLab.
+
+Las ventas y cantidades incluyen únicamente facturas selladas vigentes; las anuladas se cuentan por separado según su fecha de emisión. Los importes y precios de venta son históricos y se calculan en centavos. Ticket promedio = total facturado / facturas vigentes, redondeado al centavo; el neto de producto = total de sus líneas menos sus impuestos. Su participación divide ese neto entre el subtotal menos descuentos de todas las ventas vigentes del período. La participación de un método divide su total facturado entre el total facturado del período. Los porcentajes y promedios son cero si el denominador es cero. El valor de cada producto en inventario = existencias actuales × precio de compra actual, redondeado al centavo; no representa beneficios históricos.
+
+La API ofrece `GET /api/dashboard` para el dashboard con alcance según el usuario. Los endpoints exclusivos de administrador son `GET /api/reports/summary`, `/sales`, `/top-products`, `/customers`, `/payment-methods`, `/inventory` y `/export` bajo `/api/reports`. Los informes de ventas aceptan `date_from` y `date_to` en formato ISO; `/sales` acepta `group=day|week|month`. Para exportar, indique `kind=sales|top-products|customers|payment-methods|inventory` y `format=csv|pdf`, además de los mismos filtros. Inventario no depende de fechas.

@@ -12,6 +12,7 @@ from app.routers.customers import router as customers_router
 from app.routers.categories import router as categories_router
 from app.routers.products import router as products_router
 from app.routers.invoices import router as invoices_router
+from app.routers.reports import router as reports_router, dashboard_router
 from app.core.security import secret
 
 
@@ -41,3 +42,5 @@ app.include_router(customers_router, prefix="/api/customers", tags=["customers"]
 app.include_router(categories_router, prefix="/api/categories", tags=["categories"])
 app.include_router(products_router, prefix="/api/products", tags=["products"])
 app.include_router(invoices_router, prefix="/api/invoices", tags=["invoices"])
+app.include_router(reports_router, prefix="/api/reports", tags=["reports"])
+app.include_router(dashboard_router, prefix="/api/dashboard", tags=["dashboard"])
