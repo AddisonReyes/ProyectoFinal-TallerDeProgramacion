@@ -1,6 +1,20 @@
 # Punto de venta
 
-Base de desarrollo para un sistema de punto de venta y facturación, con autenticación, mantenimiento de usuarios y navegación para los módulos futuros.
+Sistema de punto de venta y facturación interna para un establecimiento. Incluye autenticación por roles, mantenimiento de usuarios y clientes, catálogo, inventario, ventas, historial y anulación de facturas, dashboard y reportes exportables. Los comprobantes son **internos y no fiscales**.
+
+El navegador usa Next.js, React, TypeScript y Recharts; FastAPI y SQLAlchemy aplican las reglas de negocio sobre SQLite, Alembic gestiona el esquema y ReportLab genera PDF. Consulte la [arquitectura](docs/arquitectura.md).
+
+| Requisito académico | Implementación |
+| --- | --- |
+| Login con usuario y contraseña | Autenticación y sesión revocable |
+| Insertar registros | CRUD |
+| Consultar registros | CRUD |
+| Actualizar registros | CRUD |
+| Eliminar registros | Eliminación lógica |
+| Base de datos | SQLite |
+| Reporte de datos capturados | Dashboard y reportes |
+
+Documentación: [instalación y demo](docs/instalacion.md), [despliegue](docs/despliegue.md), [manual de usuario](docs/manual-de-usuario.md), [API](docs/api.md), [diccionario de datos](docs/diccionario-de-datos.md), [diagrama ER](docs/diagrama-er.md), [pruebas](docs/pruebas.md) y [respaldo y recuperación](docs/respaldo-y-recuperacion.md).
 
 ## Tecnologías y requisitos
 
@@ -42,7 +56,7 @@ Al cambiar el origen público, actualice también `CORS_ORIGINS`. Las variables 
 
 Los modelos y las migraciones incluyen usuarios, clientes, categorías, productos, inventario y facturas con sus detalles. Para aplicar el esquema después de iniciar los servicios, ejecute `docker compose exec backend alembic upgrade head`. No se crean usuarios automáticamente; una migración crea o identifica el cliente protegido `Consumidor final`. Al añadir modelos, impórtelos en `app.models` para que Alembic los detecte.
 
-Las relaciones existentes restringen la eliminación de registros referenciados; utilice `is_active` para desactivar usuarios, clientes, categorías y productos. Los detalles guardan nombre, precio y tasa de impuesto independientes del producto; la futura lógica de facturación deberá copiarlos al emitir la factura. Los clientes, usuarios y categorías son obligatorios en sus respectivas relaciones.
+Las relaciones existentes restringen la eliminación de registros referenciados; utilice `is_active` para desactivar usuarios, clientes, categorías y productos. Al emitir una factura sus detalles guardan nombre, precio y tasa de impuesto independientes del producto. Los clientes, usuarios y categorías son obligatorios en sus respectivas relaciones.
 
 Los precios de productos y los importes de facturas y detalles se almacenan en centavos enteros en sus columnas existentes; la API también recibe y devuelve centavos y la interfaz muestra pesos dominicanos. Las cantidades usan `Numeric(14, 3)` y las tasas `Numeric(5, 2)`; SQLite no impone precisión ni escala de `NUMERIC`, por lo que se validan en la aplicación y se calculan con `Decimal`. Las fechas se almacenan sin zona horaria; los valores generados por SQLite son UTC. `updated_at` se actualiza automáticamente mediante SQLAlchemy, pero no con SQL directo. Consulte el [diagrama entidad-relación](docs/diagrama-er.md).
 

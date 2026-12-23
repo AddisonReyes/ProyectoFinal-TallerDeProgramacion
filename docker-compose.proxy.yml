@@ -1,0 +1,24 @@
+services:
+  proxy:
+    image: caddy:2
+    environment:
+      PUBLIC_APP_DOMAIN: ${PUBLIC_APP_DOMAIN:?Configure PUBLIC_APP_DOMAIN}
+      PUBLIC_API_DOMAIN: ${PUBLIC_API_DOMAIN:?Configure PUBLIC_API_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - proxy_data:/data
+      - proxy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  proxy_data:
+  proxy_config:

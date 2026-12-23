@@ -73,6 +73,10 @@ erDiagram
         string payment_method
         string status
         datetime cancelled_at
+        string cancellation_reason
+        int cancelled_by_user_id FK
+        string cancelled_by_name
+        bool is_sealed
         string idempotency_key UK
         string request_hash
         int payment_received

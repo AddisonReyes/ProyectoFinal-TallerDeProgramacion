@@ -1,0 +1,71 @@
+import { expect, test } from "@playwright/test";
+
+test("venta, comprobante, historial y anulación", async ({ page }) => {
+  const username = process.env.E2E_ADMIN_USER;
+  const password = process.env.E2E_ADMIN_PASSWORD;
+  const api = process.env.E2E_API_URL;
+  if (process.env.E2E_ISOLATED !== "1" || !username || !password || !api) throw new Error("Configure un entorno aislado y credenciales de prueba E2E");
+  await page.goto("/login");
+  await page.getByLabel("Usuario").fill(username);
+  await page.getByLabel("Contraseña").fill(password);
+  await page.getByRole("button", { name: "Iniciar sesión" }).click();
+  await expect(page).toHaveURL(/dashboard/);
+  const session = await page.request.get(api + "/api/auth/me");
+  expect(session.ok()).toBeTruthy();
+  const { csrf_token } = await session.json();
+  const headers = { Origin: new URL(page.url()).origin, "X-CSRF-Token": csrf_token };
+  const unique = String(Date.now());
+  const categoryResponse = await page.request.post(api + "/api/categories", { headers, data: { name: "E2E " + unique } });
+  expect(categoryResponse.status()).toBe(201);
+  const category = await categoryResponse.json();
+  const productName = "Producto E2E " + unique;
+  const productResponse = await page.request.post(api + "/api/products", { headers, data: { category_id: category.id, code: "E2E-" + unique, name: productName, purchase_price: 100, sale_price: 500, tax_rate: "0", initial_stock: "5", minimum_stock: "1" } });
+  expect(productResponse.status()).toBe(201);
+  const product = await productResponse.json();
+  await page.goto("/pos");
+  await page.getByLabel("Buscar producto").fill(productName);
+  await page.getByRole("button", { name: "Agregar " + productName }).click();
+  await page.getByRole("button", { name: "Procesar venta" }).click();
+  await page.getByLabel("Monto recibido (RD$)").fill("10");
+  await page.getByRole("button", { name: "Confirmar venta", exact: true }).click();
+  await expect(page.getByText("Venta emitida:")).toBeVisible();
+  const invoiceNumber = (await page.locator('[role="status"]').filter({ hasText: "Venta emitida:" }).innerText()).match(/FAC-\d+/)?.[0];
+  expect(invoiceNumber).toBeTruthy();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Descargar comprobante PDF" }).click();
+  expect((await download).suggestedFilename()).toContain(".pdf");
+  await page.goto("/invoices");
+  await page.getByRole("link", { name: invoiceNumber!, exact: true }).click();
+  await expect(page.getByRole("heading", { name: invoiceNumber! })).toBeVisible();
+  await page.getByRole("button", { name: "Anular", exact: true }).click();
+  await page.getByLabel("Motivo de anulación").fill("Prueba aislada");
+  await page.getByRole("button", { name: "Confirmar anulación" }).click();
+  await expect(page.getByText("Factura anulada; inventario reintegrado")).toBeVisible();
+  await expect(page.getByText("Anulada", { exact: true })).toBeVisible();
+  const stock = await page.request.get(api + "/api/products/" + product.id);
+  expect(Number((await stock.json()).stock)).toBe(5);
+  await page.goto("/reports");
+  await expect(page.getByRole("heading", { name: "Reportes" })).toBeVisible();
+  const reportDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "CSV" }).click();
+  expect((await reportDownload).suggestedFilename()).toContain(".csv");
+});
+
+test("navegación de módulos en escritorio y móvil", async ({ page }) => {
+  const username = process.env.E2E_ADMIN_USER;
+  const password = process.env.E2E_ADMIN_PASSWORD;
+  if (process.env.E2E_ISOLATED !== "1" || !username || !password) throw new Error("Configure un entorno aislado y credenciales de prueba E2E");
+  await page.goto("/login");
+  await page.getByLabel("Usuario").fill(username);
+  await page.getByLabel("Contraseña").fill(password);
+  await page.getByRole("button", { name: "Iniciar sesión" }).click();
+  await expect(page).toHaveURL(/dashboard/);
+  for (const [path, title] of [["dashboard", "Dashboard"], ["pos", "Punto de venta"], ["customers", "Clientes"], ["categories", "Categorías"], ["products", "Productos"], ["invoices", "Facturas"], ["reports", "Reportes"], ["users", "Usuarios"]]) {
+    await page.goto("/" + path);
+    await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Abrir menú" }).click();
+  await expect(page.getByRole("link", { name: "Punto de venta" })).toBeVisible();
+});

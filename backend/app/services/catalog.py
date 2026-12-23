@@ -3,7 +3,7 @@ from decimal import Decimal
 from fastapi import HTTPException
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.models import Category, InventoryMovement, Product, User
 
@@ -47,8 +47,9 @@ def product(db: Session, product_id: int):
     return result
 
 
-def category_out(db: Session, item: Category):
-    count = db.scalar(select(func.count()).select_from(Product).where(Product.category_id == item.id))
+def category_out(db: Session, item: Category, count: int | None = None):
+    if count is None:
+        count = db.scalar(select(func.count()).select_from(Product).where(Product.category_id == item.id))
     return {"id": item.id, "name": item.name, "description": item.description, "is_active": item.is_active,
             "product_count": count, "created_at": item.created_at, "updated_at": item.updated_at}
 
@@ -61,7 +62,10 @@ def list_categories(db: Session, search: str, is_active: bool | None, page: int,
         query = query.where(Category.is_active.is_(is_active))
     total = db.scalar(select(func.count()).select_from(query.subquery()))
     items = db.scalars(query.order_by(Category.name_key, Category.id).offset((page - 1) * page_size).limit(page_size)).all()
-    return {"items": [category_out(db, item) for item in items], "total": total, "page": page, "page_size": page_size}
+    counts = dict(db.execute(select(Product.category_id, func.count(Product.id))
+                             .where(Product.category_id.in_([item.id for item in items]))
+                             .group_by(Product.category_id)).all()) if items else {}
+    return {"items": [category_out(db, item, counts.get(item.id, 0)) for item in items], "total": total, "page": page, "page_size": page_size}
 
 
 def save_category(db: Session, actor: User, data: dict, category_id: int | None = None):
@@ -128,7 +132,7 @@ def list_products(db: Session, user: User, search: str, category_id: int | None,
         query = query.where(low if low_stock else ~low)
     total = db.scalar(select(func.count()).select_from(query.subquery()))
     column = {"name": func.lower(Product.name), "price": Product.sale_price, "stock": Product.stock}[sort]
-    items = db.scalars(query.order_by(column.desc() if order == "desc" else column.asc(), Product.id).offset((page - 1) * page_size).limit(page_size)).all()
+    items = db.scalars(query.options(joinedload(Product.category)).order_by(column.desc() if order == "desc" else column.asc(), Product.id).offset((page - 1) * page_size).limit(page_size)).all()
     return {"items": [product_out(item, user.role == "admin") for item in items], "total": total, "page": page, "page_size": page_size}
 
 

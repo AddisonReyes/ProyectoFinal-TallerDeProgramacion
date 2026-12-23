@@ -10,6 +10,8 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
   if (csrfToken && !["GET", "HEAD", "OPTIONS"].includes(method)) headers.set("X-CSRF-Token", csrfToken);
   const response = await fetch(`${baseUrl}${path}`, { ...options, headers, credentials: "include", cache: "no-store", signal: AbortSignal.timeout(10000) });
   if (!response.ok) {
+    // This service is outside React; a full navigation also clears in-memory session state.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     if (response.status === 401 && path !== "/api/auth/login" && typeof window !== "undefined") { setCsrfToken(null); window.location.assign("/login"); }
     const body = await response.json().catch(() => ({}));
     const fallback = response.status === 403 ? "No tiene permiso para realizar esta acción" : response.status === 404 ? "El registro no existe o ya no está disponible" : response.status === 422 ? "Revise los datos introducidos" : "No se pudo completar la solicitud";
@@ -22,6 +24,7 @@ export function apiGet<T>(path: string): Promise<T> { return apiRequest<T>(path)
 export async function apiBlob(path: string): Promise<Blob> {
   const response = await fetch(`${baseUrl}${path}`, { credentials: "include", cache: "no-store", signal: AbortSignal.timeout(30000) });
   if (!response.ok) {
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     if (response.status === 401 && typeof window !== "undefined") { setCsrfToken(null); window.location.assign("/login"); }
     const body = await response.json().catch(() => ({}));
     throw new ApiError(response.status, typeof body.detail === "string" ? body.detail : "No se pudo descargar el comprobante");

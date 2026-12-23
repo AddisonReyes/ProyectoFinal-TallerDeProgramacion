@@ -1,0 +1,72 @@
+services:
+  init-data:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prod
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-c", "chown 10001:10001 /data && chmod 700 /data"]
+    volumes:
+      - production_data:/data
+    restart: "no"
+
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prod
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL: sqlite:////data/pos.db
+    volumes:
+      - production_data:/data
+    depends_on:
+      init-data:
+        condition: service_completed_successfully
+    restart: "no"
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prod
+    environment:
+      DATABASE_URL: sqlite:////data/pos.db
+      JWT_SECRET: ${JWT_SECRET:?Configure JWT_SECRET}
+      JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-60}
+      CORS_ORIGINS: ${CORS_ORIGINS:?Configure CORS_ORIGINS}
+      COOKIE_SECURE: "true"
+      ESTABLISHMENT_NAME: ${ESTABLISHMENT_NAME:-Punto de venta}
+    volumes:
+      - production_data:/data
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=5)"]
+      interval: 15s
+      timeout: 6s
+      retries: 5
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.prod
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?Configure NEXT_PUBLIC_API_URL}
+    environment:
+      API_INTERNAL_URL: http://backend:8000
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(r => {if (!r.ok) process.exit(1)}).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+
+volumes:
+  production_data:
