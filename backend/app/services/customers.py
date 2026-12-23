@@ -15,7 +15,7 @@ def get_customer(db: Session, customer_id: int) -> Customer:
     return customer
 
 
-def list_customers(db: Session, search: str, is_active: bool | None, page: int, page_size: int, sort: str, order: str):
+def list_customers(db: Session, search: str, is_active: bool | None, page: int, page_size: int, sort: str, order: str, is_final_consumer: bool | None = None):
     query = select(Customer)
     search = search.strip()
     if search:
@@ -29,6 +29,8 @@ def list_customers(db: Session, search: str, is_active: bool | None, page: int, 
         query = query.where(or_(*conditions))
     if is_active is not None:
         query = query.where(Customer.is_active.is_(is_active))
+    if is_final_consumer is not None:
+        query = query.where(Customer.is_final_consumer.is_(is_final_consumer))
     total = db.scalar(select(func.count()).select_from(query.subquery()))
     column = func.lower(Customer.name) if sort == "name" else Customer.created_at
     query = query.order_by(column.desc() if order == "desc" else column.asc(), Customer.id.asc())

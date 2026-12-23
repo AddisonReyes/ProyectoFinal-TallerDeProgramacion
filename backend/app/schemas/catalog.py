@@ -118,6 +118,7 @@ class MovementOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
     product_id: int
+    invoice_id: int | None
     user_id: int
     movement_type: Literal["initial", "entry", "exit", "correction"]
     quantity: Decimal

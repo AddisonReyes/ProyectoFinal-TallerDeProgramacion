@@ -19,3 +19,12 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
   return response.json() as Promise<T>;
 }
 export function apiGet<T>(path: string): Promise<T> { return apiRequest<T>(path); }
+export async function apiBlob(path: string): Promise<Blob> {
+  const response = await fetch(`${baseUrl}${path}`, { credentials: "include", cache: "no-store", signal: AbortSignal.timeout(30000) });
+  if (!response.ok) {
+    if (response.status === 401 && typeof window !== "undefined") { setCsrfToken(null); window.location.assign("/login"); }
+    const body = await response.json().catch(() => ({}));
+    throw new ApiError(response.status, typeof body.detail === "string" ? body.detail : "No se pudo descargar el comprobante");
+  }
+  return response.blob();
+}

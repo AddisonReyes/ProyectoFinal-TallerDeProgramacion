@@ -8,6 +8,7 @@ erDiagram
     INVOICES ||--o{ INVOICE_DETAILS : contiene
     PRODUCTS ||--o{ INVOICE_DETAILS : referencia
     PRODUCTS ||--o{ INVENTORY_MOVEMENTS : registra
+    INVOICES o|--o{ INVENTORY_MOVEMENTS : origina
     USERS ||--o{ INVENTORY_MOVEMENTS : realiza
     USERS ||--o{ AUTH_SESSIONS : posee
 
@@ -54,6 +55,7 @@ erDiagram
         decimal stock
         decimal minimum_stock
         decimal tax_rate
+        int price_version
         bool is_active
         datetime created_at
         datetime updated_at
@@ -64,13 +66,24 @@ erDiagram
         int customer_id FK
         int user_id FK
         datetime issued_at
-        decimal subtotal
-        decimal discount
-        decimal tax_amount
-        decimal total
+        int subtotal
+        int discount
+        int tax_amount
+        int total
         string payment_method
         string status
         datetime cancelled_at
+        string idempotency_key UK
+        string request_hash
+        int payment_received
+        int change_due
+        string customer_name
+        string customer_document
+        string customer_phone
+        string customer_email
+        string customer_address
+        string cashier_name
+        string establishment_name
         datetime created_at
         datetime updated_at
     }
@@ -80,15 +93,16 @@ erDiagram
         int product_id FK
         string product_name
         decimal quantity
-        decimal unit_price
+        int unit_price
         decimal tax_rate
-        decimal tax_amount
-        decimal discount
-        decimal total
+        int tax_amount
+        int discount
+        int total
     }
     INVENTORY_MOVEMENTS {
         int id PK
         int product_id FK
+        int invoice_id FK
         int user_id FK
         string movement_type
         decimal quantity
@@ -101,6 +115,10 @@ erDiagram
         string id PK
         int user_id FK
         datetime expires_at
+    }
+    INVOICE_SEQUENCE {
+        int id PK
+        int last_number
     }
 ```
 

@@ -127,13 +127,15 @@ def test_legacy_prices_and_invoice_history(tmp_path):
     db.execute("INSERT INTO users (id, username, password_hash, full_name, role) VALUES (1, 'a', 'h', 'A', 'admin')")
     db.execute("INSERT INTO categories (id, name) VALUES (1, 'Bebidas')")
     db.execute("INSERT INTO products (id, category_id, code, name, purchase_price, sale_price) VALUES (1, 1, 'P', 'P', 5.50, 10.25)")
-    db.execute("INSERT INTO invoices (id, invoice_number, customer_id, user_id, subtotal, tax_amount, total, payment_method) VALUES (1, 'F', 1, 1, 10.25, 0, 10.25, 'cash')")
+    db.execute("INSERT INTO invoices (id, invoice_number, customer_id, user_id, subtotal, tax_amount, total, payment_method) VALUES (1, 'FAC-000007', 1, 1, 10.25, 0, 10.25, 'cash')")
     db.execute("INSERT INTO invoice_details (invoice_id, product_id, product_name, quantity, unit_price, tax_rate, tax_amount, total) VALUES (1, 1, 'P', 1, 10.25, 0, 0, 10.25)")
     db.commit()
     migrate("head")
     assert db.execute("SELECT purchase_price, sale_price FROM products").fetchone() == (550, 1025)
-    assert db.execute("SELECT unit_price FROM invoice_details").fetchone()[0] == 10.25
+    assert db.execute("SELECT unit_price FROM invoice_details").fetchone()[0] == 1025
     assert db.execute("SELECT name_key FROM categories").fetchone()[0] == "bebidas"
+    assert db.execute("SELECT total, customer_name, cashier_name FROM invoices").fetchone() == (1025, "Consumidor final", "A")
+    assert db.execute("SELECT last_number FROM invoice_sequence").fetchone()[0] == 7
     db.close()
 
 

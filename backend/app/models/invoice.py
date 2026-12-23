@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Numeric, String, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, Numeric, String, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -20,6 +20,7 @@ class Invoice(TimestampMixin, Base):
         CheckConstraint("payment_method IN ('cash', 'card', 'transfer')", name="ck_invoices_payment_method"),
         CheckConstraint("status IN ('issued', 'cancelled')", name="ck_invoices_status"),
         CheckConstraint("(status = 'issued' AND cancelled_at IS NULL) OR (status = 'cancelled' AND cancelled_at IS NOT NULL)", name="ck_invoices_cancelled_at"),
+        Index("ux_invoices_idempotency_key", "idempotency_key", unique=True, sqlite_where=text("idempotency_key IS NOT NULL")),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -34,6 +35,17 @@ class Invoice(TimestampMixin, Base):
     payment_method: Mapped[str] = mapped_column(String(20), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="issued")
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128))
+    request_hash: Mapped[str | None] = mapped_column(String(64))
+    payment_received: Mapped[int | None] = mapped_column(Integer)
+    change_due: Mapped[int | None] = mapped_column(Integer)
+    customer_name: Mapped[str | None] = mapped_column(String(200))
+    customer_document: Mapped[str | None] = mapped_column(String(30))
+    customer_phone: Mapped[str | None] = mapped_column(String(30))
+    customer_email: Mapped[str | None] = mapped_column(String(255))
+    customer_address: Mapped[str | None] = mapped_column(String(1000))
+    cashier_name: Mapped[str | None] = mapped_column(String(200))
+    establishment_name: Mapped[str | None] = mapped_column(String(200))
     customer: Mapped["Customer"] = relationship(back_populates="invoices")
     user: Mapped["User"] = relationship(back_populates="invoices")
-    details: Mapped[list["InvoiceDetail"]] = relationship(back_populates="invoice", passive_deletes="all")
+    details: Mapped[list["InvoiceDetail"]] = relationship(back_populates="invoice", passive_deletes="all", order_by="InvoiceDetail.id")

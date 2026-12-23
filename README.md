@@ -29,6 +29,7 @@ Abra [http://localhost:3000](http://localhost:3000). La API está en [http://loc
 | `JWT_SECRET` | Sin valor; obligatorio | Clave aleatoria de al menos 32 bytes para firmar sesiones. Cambiarla invalida todas las sesiones. |
 | `JWT_EXPIRE_MINUTES` | `60` | Duración de la sesión en minutos, entero positivo. |
 | `COOKIE_SECURE` | `false` | Usar `true` con HTTPS en producción. |
+| `ESTABLISHMENT_NAME` | `Punto de venta` | Nombre comercial que se guarda en cada factura y aparece en su comprobante. |
 
 Al cambiar el origen público, actualice también `CORS_ORIGINS`. Las variables `NEXT_PUBLIC_` son públicas y no deben contener secretos. Mantenga SQLite bajo `/data` para conservarlo en el volumen. El archivo `.env` no se versiona.
 
@@ -43,7 +44,7 @@ Los modelos y las migraciones incluyen usuarios, clientes, categorías, producto
 
 Las relaciones existentes restringen la eliminación de registros referenciados; utilice `is_active` para desactivar usuarios, clientes, categorías y productos. Los detalles guardan nombre, precio y tasa de impuesto independientes del producto; la futura lógica de facturación deberá copiarlos al emitir la factura. Los clientes, usuarios y categorías son obligatorios en sus respectivas relaciones.
 
-Los precios de compra y venta de productos se almacenan como centavos enteros en las columnas existentes; la API también recibe y devuelve centavos y la interfaz muestra pesos dominicanos. Las facturas históricas y sus detalles conservan sus importes originales en pesos decimales. Las cantidades usan `Numeric(14, 3)` y las tasas `Numeric(5, 2)`; SQLite no impone precisión ni escala de `NUMERIC`, por lo que se validan en la aplicación y se calculan con `Decimal`. Las fechas se almacenan sin zona horaria; los valores generados por SQLite son UTC. `updated_at` se actualiza automáticamente mediante SQLAlchemy, pero no con SQL directo. Consulte el [diagrama entidad-relación](docs/diagrama-er.md).
+Los precios de productos y los importes de facturas y detalles se almacenan en centavos enteros en sus columnas existentes; la API también recibe y devuelve centavos y la interfaz muestra pesos dominicanos. Las cantidades usan `Numeric(14, 3)` y las tasas `Numeric(5, 2)`; SQLite no impone precisión ni escala de `NUMERIC`, por lo que se validan en la aplicación y se calculan con `Decimal`. Las fechas se almacenan sin zona horaria; los valores generados por SQLite son UTC. `updated_at` se actualiza automáticamente mediante SQLAlchemy, pero no con SQL directo. Consulte el [diagrama entidad-relación](docs/diagrama-er.md).
 
 ## Autenticación y usuarios
 
@@ -56,7 +57,7 @@ docker compose exec backend python -m app.create_admin
 
 Abra `/login`; después de iniciar sesión se mostrará `/dashboard`. La gestión de usuarios está en `/users` y requiere el rol administrador. El comando de creación inicial se niega a crear otro administrador si ya existe uno activo. Las contraseñas deben tener al menos 12 caracteres.
 
-El layout de las rutas privadas incluye navegación adaptable, menú de usuario, cambio de contraseña y cierre de sesión. El cajero ve Inicio, Punto de venta, Clientes, Productos y Facturas; Categorías, Reportes y Usuarios se muestran solo al administrador. Punto de venta, Facturas y Reportes son páginas pendientes. El backend sigue siendo responsable de autorizar cada operación cuando se implementen esos módulos.
+El layout de las rutas privadas incluye navegación adaptable, menú de usuario, cambio de contraseña y cierre de sesión. El cajero ve Inicio, Punto de venta, Clientes, Productos y Facturas; Categorías, Reportes y Usuarios se muestran solo al administrador. El historial completo de facturas y los reportes siguen pendientes.
 
 ## Clientes
 
@@ -64,7 +65,7 @@ La ruta `/customers` permite a administradores y cajeros consultar, registrar, e
 
 La migración crea el cliente protegido `Consumidor final` si no existe. Si encuentra exactamente un cliente con ese nombre, lo reutiliza y activa; si encuentra varios o documentos inválidos o duplicados después de normalizarlos, se detiene para que se revisen los registros existentes. Haga una copia de seguridad del volumen antes de migrar una base con datos, corrija los conflictos indicados y ejecute `docker compose exec backend alembic upgrade head`. La identificación especial impide desactivarlo o cambiar su nombre.
 
-La API ofrece `GET /api/customers`, `GET /api/customers/{id}`, `POST /api/customers`, `PATCH /api/customers/{id}`, `DELETE /api/customers/{id}` y `PATCH /api/customers/{id}/activate`. El listado acepta `search`, `is_active`, `page`, `page_size`, `sort` (`name` o `created_at`) y `order` (`asc` o `desc`). Todas las rutas requieren sesión; las modificaciones requieren además origen autorizado y el encabezado CSRF descrito más abajo.
+La API ofrece `GET /api/customers`, `GET /api/customers/{id}`, `POST /api/customers`, `PATCH /api/customers/{id}`, `DELETE /api/customers/{id}` y `PATCH /api/customers/{id}/activate`. El listado acepta `search`, `is_active`, `is_final_consumer`, `page`, `page_size`, `sort` (`name` o `created_at`) y `order` (`asc` o `desc`). Todas las rutas requieren sesión; las modificaciones requieren además origen autorizado y el encabezado CSRF descrito más abajo.
 
 ## Productos, categorías e inventario
 
@@ -76,7 +77,19 @@ Las rutas de productos son `GET /api/products`, `GET /api/products/{id}`, `POST 
 
 `POST /api/products/{id}/stock-adjustments` registra `movement_type` (`entry`, `exit` o `correction`), `quantity` y `reason`. Entrada y salida suman o restan una cantidad positiva; corrección sustituye el stock por la cantidad contada, que puede ser cero. El stock inicial positivo se registra al crear el producto. Cada operación bloquea la escritura en SQLite y guarda el stock y el movimiento en la misma transacción; `GET /api/products/{id}/stock-movements` consulta el historial paginado, que no admite edición ni eliminación. Los productos heredados conservan su stock, pero no se inventa un movimiento inicial ni un responsable para él.
 
-La migración `20261223_04` convierte una sola vez los precios previos en pesos a centavos, mantiene las facturas y sus detalles sin cambios, y añade `inventory_movements`. Se detiene si existen categorías duplicadas sin distinguir mayúsculas o precios que no pueden representarse exactamente en centavos. Haga una copia de seguridad y corrija los datos señalados antes de ejecutar `docker compose exec backend alembic upgrade head`. Revertir esta migración elimina el historial de movimientos y convierte los precios de nuevo a pesos; respalde la base antes de hacerlo.
+La migración `20261223_04` convierte una sola vez los precios previos de productos en pesos a centavos y añade `inventory_movements`. Se detiene si existen categorías duplicadas sin distinguir mayúsculas o precios que no pueden representarse exactamente en centavos. Haga una copia de seguridad y corrija los datos señalados antes de ejecutar `docker compose exec backend alembic upgrade head`. Revertir esta migración elimina el historial de movimientos y convierte los precios de nuevo a pesos; respalde la base antes de hacerlo.
+
+## Punto de venta y facturación
+
+En `/pos`, el administrador o cajero selecciona un cliente activo —por defecto, `Consumidor final`— y agrega productos activos con existencias. El carrito consolida productos repetidos. La vista previa se calcula en el servidor usando el precio y la tasa vigentes, y caduca a los 10 minutos. Si cambian, el servidor rechaza la confirmación; vuelva a revisar y confirmar. El usuario puede elegir efectivo, tarjeta o transferencia. En efectivo debe indicar un monto suficiente y se registra la devuelta; los otros métodos no registran monto recibido ni datos bancarios.
+
+La API usa `POST /api/invoices/preview`, `POST /api/invoices`, `GET /api/invoices/{id}` y `GET /api/invoices/{id}/pdf`. Las operaciones POST requieren origen autorizado y CSRF. Para emitir, envíe `Idempotency-Key` con una clave única de 16 a 128 caracteres y el `quote` de la vista previa junto con `customer_id`, `items` (`product_id`, `quantity`, `discount`), `payment_method` y `payment_received` cuando aplique. Los importes son centavos enteros. Repetir la misma solicitud con la misma clave devuelve la factura original; reutilizarla con otros datos produce conflicto. En la interfaz, una venta de resultado incierto se conserva en la sesión de la pestaña y se reintenta con la misma clave. No cierre esa pestaña antes de resolverla; el almacenamiento de sesión no sincroniza otras pestañas o dispositivos.
+
+El servidor consolida líneas repetidas, calcula el bruto como precio unitario por cantidad y redondea al centavo más cercano con `ROUND_HALF_UP`. Resta el descuento en centavos, aplica la tasa al neto y vuelve a redondear el impuesto por línea. El subtotal suma los importes brutos; el total es subtotal menos descuentos más impuestos. Los precios se consideran antes de impuestos y no se aceptan precios ni totales del cliente.
+
+La emisión valida cliente, productos y stock bajo un bloqueo de escritura de SQLite; registra factura, detalles y movimientos de salida vinculados, y descuenta inventario en una única transacción. Los números `FAC-000001`, etc. son internos, no comprobantes fiscales DGII. El PDF A4 se genera con las instantáneas guardadas del establecimiento, cliente (incluidos sus datos de contacto disponibles), cajero y líneas; es un comprobante interno no fiscal. Los cajeros solo pueden consultar o descargar sus propias facturas; los administradores pueden acceder a todas.
+
+La migración `20261223_05` convierte los importes existentes de facturas y detalles de pesos a centavos, agrega datos de pago, instantáneas, clave de idempotencia, secuencia, versión de precio y relación de movimientos con facturas. La versión detecta también cambios de precio o impuesto que posteriormente se hayan revertido. Haga una copia de seguridad y aplíquela con `docker compose exec backend alembic upgrade head`; la migración se detiene si un importe previo no puede convertirse exactamente. En registros anteriores, los nombres del cliente y cajero se toman de los datos disponibles al migrar y el monto recibido y la devuelta anteriores no pueden recuperarse. Revertir la migración elimina estas nuevas referencias y datos; respalde la base antes de hacerlo.
 
 La API usa `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` y `POST /api/auth/change-password`. El mantenimiento usa `GET /api/users`, `GET /api/users/{id}`, `POST /api/users`, `PATCH /api/users/{id}` y `DELETE /api/users/{id}`. La lista admite `search`, `role`, `is_active`, `page` y `page_size`. Todas las operaciones de usuarios requieren administrador; el cajero no puede acceder a ellas. Los demás permisos de negocio se aplicarán cuando existan esos módulos.
 

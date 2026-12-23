@@ -29,6 +29,7 @@ class Product(TimestampMixin, Base):
     stock: Mapped[Decimal] = mapped_column(Numeric(14, 3), nullable=False, server_default="0")
     minimum_stock: Mapped[Decimal] = mapped_column(Numeric(14, 3), nullable=False, server_default="0")
     tax_rate: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False, server_default="0")
+    price_version: Mapped[int] = mapped_column(nullable=False, server_default="0")
     is_active: Mapped[bool] = mapped_column(Boolean(create_constraint=True, name="ck_products_is_active"), server_default=true(), nullable=False)
     category: Mapped["Category"] = relationship(back_populates="products")
     invoice_details: Mapped[list["InvoiceDetail"]] = relationship(back_populates="product", passive_deletes="all")

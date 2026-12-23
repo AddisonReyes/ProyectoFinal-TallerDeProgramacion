@@ -13,11 +13,11 @@ router = APIRouter()
 
 
 @router.get("", response_model=CustomerPage)
-def list_customers(search: str = Query(default="", max_length=200), is_active: bool | None = None,
+def list_customers(search: str = Query(default="", max_length=200), is_active: bool | None = None, is_final_consumer: bool | None = None,
                    page: int = Query(default=1, ge=1), page_size: int = Query(default=20, ge=1, le=100),
                    sort: Literal["name", "created_at"] = "name", order: Literal["asc", "desc"] = "asc",
                    user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    return service.list_customers(db, search, is_active, page, page_size, sort, order)
+    return service.list_customers(db, search, is_active, page, page_size, sort, order, is_final_consumer)
 
 
 @router.get("/{customer_id}", response_model=CustomerOut)

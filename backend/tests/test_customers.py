@@ -89,6 +89,7 @@ def test_validation_duplicate_and_protected_customer(client):
     assert http.post("/api/customers", headers=headers, json={"name": "D"}).status_code == 201
     final = http.get("/api/customers", params={"search": "Consumidor final"}).json()["items"][0]
     assert final["is_final_consumer"] is True
+    assert http.get("/api/customers", params={"is_final_consumer": "true"}).json()["items"][0]["id"] == final["id"]
     assert http.delete(f"/api/customers/{final['id']}", headers=headers).status_code == 400
     assert http.patch(f"/api/customers/{final['id']}", headers=headers, json={"name": "Otro"}).status_code == 400
     assert http.patch(f"/api/customers/{final['id']}", headers=headers, json={"is_active": False}).status_code == 422
