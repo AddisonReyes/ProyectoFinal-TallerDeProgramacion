@@ -35,6 +35,46 @@ Antes de cada actualización respalde la base con la API de backup SQLite y veri
 
 La primera instalación no crea credenciales. Desde una consola autorizada del servicio, ejecute una sola vez `python -m app.create_admin` como usuario `app`; por ejemplo, si la consola se abre como root: `su -s /bin/sh app -c '/opt/venv/bin/python -m app.create_admin'`. No almacene la contraseña en variables de entorno, archivos versionados ni comandos de CI.
 
+### Datos ficticios en Railway
+
+Utilice una base de demostración con volumen persistente, nunca una base que contenga operaciones reales. El seeder requiere el esquema actualizado, `DATABASE_URL=sqlite:////data/pos.db` y el `JWT_SECRET` existente del servicio. La migración `20261224_07` crea el registro de versiones; el arranque de Railway aplica las migraciones, por lo que debe respaldar **antes de desplegar** esta versión. La carga es explícita y no se ejecuta en el arranque. Reserve una ventana de mantenimiento y espacio libre para SQLite: la carga mantiene un bloqueo de escritura durante toda la transacción.
+
+1. Vincule el proyecto, entorno y servicio correctos con la CLI de Railway e inicie una consola interactiva en el contenedor en ejecución ([Railway SSH](https://docs.railway.com/cli/ssh)):
+
+   ```sh
+   railway ssh
+   ```
+
+   Compruebe con `id -u` que la consola usa el usuario de aplicación 10001. Si abre como root, ejecute `su -s /bin/sh app` para pasar a ese usuario. Los comandos siguientes se ejecutan como `app`, sin privilegios de root:
+
+   ```sh
+   cd /app
+   /opt/venv/bin/python -m app.sqlite_backup backup /data/pos.db /data/backup-pre-seeder.db
+   /opt/venv/bin/python -m app.sqlite_backup verify /data/backup-pre-seeder.db
+   ```
+
+   El backup no sobrescribe un archivo existente: escoja otro nombre si ya existe. Desde otra terminal local, descargue la copia fuera del volumen y guárdela en un lugar protegido; seleccione el mismo servicio y volumen cuando la CLI lo solicite:
+
+   ```sh
+   railway volume files download /backup-pre-seeder.db ./backup-pre-seeder.db
+   ```
+
+   Compruebe también la copia descargada con `python -m app.sqlite_backup verify backup-pre-seeder.db` desde un entorno con el backend. Consulte [respaldo y recuperación](respaldo-y-recuperacion.md) antes de restaurar: detener todas las conexiones y confirmar el destino son requisitos para una restauración.
+
+2. Despliegue la versión que incluye esta migración y el seeder. Confirme que el servicio arrancó y que la migración se aplicó. En una consola interactiva del servicio correcto, como `app` y desde `/app`, ejecute:
+
+   ```sh
+   /opt/venv/bin/alembic current
+   /opt/venv/bin/python -m app.seed_initial --dry-run
+   /opt/venv/bin/python -m app.seed_initial
+   ```
+
+   Debe mostrarse `20261224_07` como revisión actual. Revise el plan y escriba `SEMBRAR` solo en la ejecución real. Introduzca y confirme individualmente las contraseñas solicitadas en la terminal; no use pipes, argumentos, variables de entorno ni registros para ellas. Si ya existe un administrador activo se reutiliza sin cambiar su contraseña; si no, se crea `demo.admin`. La comprobación rechaza usuarios adicionales y cualquier categoría, producto, cliente registrado, factura o movimiento comercial preexistente. La comprobación se repite bajo el bloqueo de escritura para evitar carreras.
+
+3. Compruebe en el resumen que hay nueve categorías, 80 productos, 50 clientes registrados, 600 facturas, 30 anuladas, 2.395 detalles y al menos 2.755 movimientos. Inicie sesión como administrador y revise dashboard, filtros de fechas, inventario, facturas anuladas, comprobantes y exportaciones CSV/PDF. Pruebe el acceso de un cajero activo y confirme que `demo.ana` está inactiva. Repetir el comando informa que la versión ya se ejecutó sin duplicar datos.
+
+Si hay un error, la transacción completa se revierte, incluida la secuencia de facturas y la marca de versión. Corrija la causa y repita primero `--dry-run`; no elimine registros ni el volumen para forzar la ejecución. Una interrupción después de confirmar puede dejar el resultado ya guardado: vuelva a ejecutar el comando para consultar la marca de versión. Las ventas, anulaciones y movimientos son ficticios; las tasas fiscales son valores de demostración. El historial simulado puede ser anterior a la creación del consumidor final o del administrador preexistente, cuyas fechas y credenciales se conservan intactas.
+
 ## Vercel: frontend Next.js y proxy
 
 Configure el proyecto con **Root Directory** `frontend` y el framework Next.js. Defina estas variables para cada entorno de Vercel:

@@ -154,4 +154,30 @@ El selector usa por defecto los últimos 30 días, incluidos hoy y el primer dí
 
 Las ventas y cantidades incluyen únicamente facturas selladas vigentes; las anuladas se cuentan por separado según su fecha de emisión. Los importes y precios de venta son históricos y se calculan en centavos. Ticket promedio = total facturado / facturas vigentes, redondeado al centavo; el neto de producto = total de sus líneas menos sus impuestos. Su participación divide ese neto entre el subtotal menos descuentos de todas las ventas vigentes del período. La participación de un método divide su total facturado entre el total facturado del período. Los porcentajes y promedios son cero si el denominador es cero. El valor de cada producto en inventario = existencias actuales × precio de compra actual, redondeado al centavo; no representa beneficios históricos.
 
+## Datos ficticios para demostración
+
+El seeder opcional `app.seed_initial` prepara un minimarket ficticio con un administrador, cinco cajeros, nueve categorías, 80 productos, 50 clientes y 600 facturas históricas, incluidas 30 anuladas. Genera 2.395 líneas de factura y al menos 2.755 movimientos, y deja productos disponibles, con stock bajo, agotados e inactivos. Los importes se expresan en DOP y las tasas de 0 % y 18 % son valores de demostración compatibles con el sistema; no constituyen asesoría fiscal.
+
+Use exclusivamente una base SQLite migrada destinada a la demostración. Se permite el consumidor final y, opcionalmente, un único administrador activo existente; otros usuarios o datos comerciales hacen que el comando aborte. El administrador existente conserva sus credenciales. La ejecución pide confirmación y contraseñas nuevas por terminal sin eco, registra su versión al confirmar y no duplica los datos. Todas las escrituras se confirman juntas; un error las revierte. El modo de comprobación no escribe ni pide contraseñas. No se ejecuta al iniciar la aplicación.
+
+Antes de actualizar o poblar la base, cree y verifique un respaldo independiente como se describe en [respaldo y recuperación](docs/respaldo-y-recuperacion.md). Para ejecución local se requiere Python 3.12; desde `backend`, cree un entorno virtual e instale las dependencias:
+
+```sh
+python -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+En Windows active el entorno con `.venv\Scripts\Activate.ps1`. Configure `DATABASE_URL` con la ubicación de su base SQLite de demostración y `JWT_SECRET` con el secreto del backend. Con la base existente, ejecute desde `backend`:
+
+```sh
+alembic upgrade head
+python -m app.seed_initial --dry-run
+python -m app.seed_initial
+```
+
+Se requiere `DATABASE_URL` apuntando al archivo SQLite existente y `JWT_SECRET` configurado con al menos 32 bytes. El comando muestra los usuarios nuevos y solicita una contraseña independiente de 12 a 1024 caracteres para cada uno; el administrador nuevo, si hace falta, usa `demo.admin`. Los cajeros son `demo.maria`, `demo.carlos`, `demo.laura`, `demo.jose` y `demo.ana` (inactiva). La contraseña no aparece en el comando ni en los registros. Véase el [procedimiento para Railway](docs/despliegue.md#datos-ficticios-en-railway), incluidos el respaldo previo y la validación posterior.
+
+Con Compose, use una terminal interactiva y ejecute `docker compose exec backend alembic upgrade head`, `docker compose exec backend python -m app.seed_initial --dry-run` y `docker compose exec backend python -m app.seed_initial`. Para verificar el backend, ejecute `python -m pytest` desde `backend`. La suite configura la conexión predeterminada en memoria y crea archivos temporales independientes para las pruebas con migraciones, aunque exista otra `DATABASE_URL` en el entorno.
+
 La API ofrece `GET /api/dashboard` para el dashboard con alcance según el usuario. Los endpoints exclusivos de administrador son `GET /api/reports/summary`, `/sales`, `/top-products`, `/customers`, `/payment-methods`, `/inventory` y `/export` bajo `/api/reports`. Los informes de ventas aceptan `date_from` y `date_to` en formato ISO; `/sales` acepta `group=day|week|month`. Para exportar, indique `kind=sales|top-products|customers|payment-methods|inventory` y `format=csv|pdf`, además de los mismos filtros. Inventario no depende de fechas.

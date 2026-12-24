@@ -1,4 +1,5 @@
 import os
+from contextlib import closing
 import sqlite3
 import subprocess
 import sys
@@ -41,17 +42,18 @@ def test_backup_restore_and_migrate_copy(client, tmp_path):
     with pytest.raises(FileExistsError):
         backup(source, copy)
     destination = tmp_path / "restore.db"
-    with sqlite3.connect(destination) as db:
+    with closing(sqlite3.connect(destination)) as db:
         db.execute("CREATE TABLE original (x INTEGER)")
+        db.commit()
     with pytest.raises(ValueError):
         restore(copy, destination, False, True)
-    with sqlite3.connect(destination) as db:
+    with closing(sqlite3.connect(destination)) as db:
         assert db.execute("SELECT name FROM sqlite_master WHERE name='original'").fetchone()
     restore(copy, destination, True, True)
     verify(destination)
     env = {**os.environ, "DATABASE_URL": "sqlite:///" + destination.as_posix()}
     subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], env=env, check=True, capture_output=True)
-    with sqlite3.connect(destination) as db:
+    with closing(sqlite3.connect(destination)) as db:
         assert db.execute("SELECT count(*) FROM users").fetchone()[0] == 2
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
     with pytest.raises(ValueError):

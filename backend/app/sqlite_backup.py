@@ -1,5 +1,6 @@
 """Respaldo, verificación y restauración de SQLite mediante la API de backup."""
 import argparse
+from contextlib import closing
 import os
 import sqlite3
 import tempfile
@@ -14,7 +15,7 @@ def connect_readonly(path):
 
 
 def verify(path):
-    with connect_readonly(path) as db:
+    with closing(connect_readonly(path)) as db:
         if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
             raise ValueError("La comprobación de integridad falló")
         if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
@@ -31,7 +32,7 @@ def backup(source, destination):
     with destination.open("xb"):
         pass
     try:
-        with connect_readonly(source) as src, sqlite3.connect(destination) as dst:
+        with closing(connect_readonly(source)) as src, closing(sqlite3.connect(destination)) as dst:
             src.backup(dst)
         verify(destination)
     except Exception:
@@ -56,7 +57,7 @@ def restore(source, destination, confirm_restore, services_stopped):
     os.close(fd)
     temp = Path(temp_name)
     try:
-        with connect_readonly(source) as src, sqlite3.connect(temp) as dst:
+        with closing(connect_readonly(source)) as src, closing(sqlite3.connect(temp)) as dst:
             src.backup(dst)
         verify(temp)
         os.replace(temp, destination)
