@@ -7,13 +7,14 @@ from decimal import Decimal, ROUND_HALF_UP
 
 import jwt
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from zoneinfo import ZoneInfo
 
 from app.core.security import secret
 from app.models import Customer, InventoryMovement, Invoice, InvoiceDetail, InvoiceSequence, Product, User
 from app.schemas.invoice import InvoiceCreate, PreviewRequest
+from app.services.transactions import begin_write, finish_write, historical_time
 
 MAX_CENTS = 99999999999999
 DOMINICAN_TIME = ZoneInfo("America/Santo_Domingo")
@@ -160,11 +161,12 @@ def list_invoices(db: Session, user: User, search: str, date_from: date | None, 
             "total": total, "page": page, "page_size": page_size}
 
 
-def emit(db: Session, actor: User, body: InvoiceCreate, idempotency_key: str):
+def emit(db: Session, actor: User, body: InvoiceCreate, idempotency_key: str, *, issued_at=None):
+    issued_at = historical_time(db, issued_at)
     actor_id, actor_version = actor.id, actor.session_version
     if db.bind.dialect.name != "sqlite":
         raise RuntimeError("La emisión transaccional está configurada para SQLite")
-    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    begin_write(db)
     db.expire_all()
     user = db.get(User, actor_id)
     if not user or not user.is_active or user.session_version != actor_version:
@@ -183,6 +185,11 @@ def emit(db: Session, actor: User, body: InvoiceCreate, idempotency_key: str):
     except (jwt.InvalidTokenError, ValueError, KeyError, TypeError):
         raise HTTPException(status_code=409, detail="La vista previa no es válida o caducó; vuelva a revisar la venta")
     customer, lines, prices, totals = calculate(db, body.customer_id, items)
+    if issued_at is not None:
+        last_movement = db.scalar(select(func.max(InventoryMovement.created_at)).where(
+            InventoryMovement.product_id.in_([line["product_id"] for line in lines])))
+        if last_movement is not None and last_movement > issued_at:
+            raise ValueError("La venta no puede preceder al último movimiento de inventario")
     validate_line_discounts(body.items, prices)
     if quote["prices"] != prices:
         raise HTTPException(status_code=409, detail="Cambió el precio o impuesto; vuelva a revisar la venta")
@@ -205,6 +212,8 @@ def emit(db: Session, actor: User, body: InvoiceCreate, idempotency_key: str):
                       change_due=body.payment_received - totals["total"] if body.payment_method == "cash" else None,
                       customer_name=customer.name, customer_document=customer.document_number, customer_phone=customer.phone,
                       customer_email=customer.email, customer_address=customer.address, cashier_name=user.full_name, establishment_name=name)
+    if issued_at is not None:
+        invoice.issued_at = invoice.created_at = invoice.updated_at = issued_at
     db.add(invoice)
     db.flush()
     for line in lines:
@@ -212,11 +221,14 @@ def emit(db: Session, actor: User, body: InvoiceCreate, idempotency_key: str):
         previous = product.stock
         product.stock = previous - line["quantity"]
         db.add(InvoiceDetail(invoice_id=invoice.id, **{key: value for key, value in line.items() if key != "gross"}))
-        db.add(InventoryMovement(product_id=product.id, user_id=user.id, invoice_id=invoice.id, movement_type="exit",
+        movement = InventoryMovement(product_id=product.id, user_id=user.id, invoice_id=invoice.id, movement_type="exit",
                                  quantity=line["quantity"], previous_stock=previous, resulting_stock=product.stock,
-                                 reason=f"Venta {invoice_number}"))
+                                 reason=f"Venta {invoice_number}")
+        if issued_at is not None:
+            movement.created_at = issued_at
+        db.add(movement)
     db.flush()
     invoice.is_sealed = True
-    db.commit()
+    finish_write(db)
     db.refresh(invoice)
     return serialize(invoice)

@@ -6,12 +6,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from app.models import Category, InventoryMovement, Product, User
+from app.services.transactions import begin_write, finish_write, historical_time
 
 
 def lock_admin(db: Session, actor: User):
     actor_id, version = actor.id, actor.session_version
     if db.bind.dialect.name == "sqlite":
-        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        begin_write(db)
     db.expire_all()
     current = db.get(User, actor_id)
     if not current or not current.is_active or current.role != "admin" or current.session_version != version:
@@ -21,7 +22,7 @@ def lock_admin(db: Session, actor: User):
 
 def commit(db: Session):
     try:
-        db.commit()
+        finish_write(db)
     except IntegrityError as exc:
         db.rollback()
         if "categories.name" in str(exc.orig):
@@ -136,17 +137,23 @@ def list_products(db: Session, user: User, search: str, category_id: int | None,
     return {"items": [product_out(item, user.role == "admin") for item in items], "total": total, "page": page, "page_size": page_size}
 
 
-def create_product(db: Session, actor: User, data: dict):
+def create_product(db: Session, actor: User, data: dict, *, created_at=None):
+    created_at = historical_time(db, created_at)
     actor_id = lock_admin(db, actor)
     category(db, data["category_id"], active=True)
     initial = data.pop("initial_stock")
     item = Product(**data, stock=initial)
+    if created_at is not None:
+        item.created_at = item.updated_at = created_at
     db.add(item)
     try:
         db.flush()
         if initial > 0:
-            db.add(InventoryMovement(product_id=item.id, user_id=actor_id, movement_type="initial", quantity=initial,
-                                     previous_stock=Decimal("0"), resulting_stock=initial, reason="Inventario inicial"))
+            movement = InventoryMovement(product_id=item.id, user_id=actor_id, movement_type="initial", quantity=initial,
+                                         previous_stock=Decimal("0"), resulting_stock=initial, reason="Inventario inicial")
+            if created_at is not None:
+                movement.created_at = created_at
+            db.add(movement)
         commit(db)
     except IntegrityError as exc:
         db.rollback()
@@ -183,9 +190,14 @@ def product_active(db: Session, actor: User, product_id: int, active: bool):
     return product_out(item, True)
 
 
-def adjust_stock(db: Session, actor: User, product_id: int, movement_type: str, quantity: Decimal, reason: str):
+def adjust_stock(db: Session, actor: User, product_id: int, movement_type: str, quantity: Decimal, reason: str, *, occurred_at=None):
+    occurred_at = historical_time(db, occurred_at)
     actor_id = lock_admin(db, actor)
     item = product(db, product_id)
+    if occurred_at is not None:
+        latest = db.scalar(select(func.max(InventoryMovement.created_at)).where(InventoryMovement.product_id == product_id))
+        if latest is not None and latest > occurred_at:
+            raise ValueError("El ajuste no puede preceder al último movimiento de inventario")
     if movement_type in {"entry", "exit"} and quantity <= 0:
         raise HTTPException(status_code=422, detail="La cantidad debe ser mayor que cero")
     previous = item.stock
@@ -197,6 +209,8 @@ def adjust_stock(db: Session, actor: User, product_id: int, movement_type: str, 
     item.stock = result
     movement = InventoryMovement(product_id=item.id, user_id=actor_id, movement_type=movement_type, quantity=quantity,
                                  previous_stock=previous, resulting_stock=result, reason=reason)
+    if occurred_at is not None:
+        movement.created_at = occurred_at
     db.add(movement)
     commit(db)
     db.refresh(movement)

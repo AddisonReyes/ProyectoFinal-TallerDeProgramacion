@@ -3,18 +3,20 @@ from datetime import datetime, timezone
 from decimal import Decimal
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import InventoryMovement, Invoice, Product, User
 from app.services.invoices import serialize
+from app.services.transactions import begin_write, finish_write, historical_time
 
 
-def cancel_invoice(db: Session, actor: User, invoice_id: int, reason: str):
+def cancel_invoice(db: Session, actor: User, invoice_id: int, reason: str, *, cancelled_at=None):
+    cancelled_at = historical_time(db, cancelled_at)
     actor_id, actor_version = actor.id, actor.session_version
     if db.bind.dialect.name != "sqlite":
         raise RuntimeError("La anulación transaccional está configurada para SQLite")
-    db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    begin_write(db)
     db.expire_all()
     user = db.get(User, actor_id)
     if not user or not user.is_active or user.role != "admin" or user.session_version != actor_version:
@@ -24,6 +26,8 @@ def cancel_invoice(db: Session, actor: User, invoice_id: int, reason: str):
         raise HTTPException(status_code=404, detail="Factura no encontrada")
     if invoice.status != "issued" or not invoice.is_sealed:
         raise HTTPException(status_code=409, detail="La factura ya fue anulada o no está lista para anulación")
+    if cancelled_at is not None and cancelled_at < invoice.issued_at:
+        raise ValueError("La anulación no puede preceder a la emisión")
 
     sold = defaultdict(Decimal)
     for line in invoice.details:
@@ -37,6 +41,12 @@ def cancel_invoice(db: Session, actor: User, invoice_id: int, reason: str):
     if not sold or dict(sold) != dict(exits):
         raise HTTPException(status_code=409, detail="La factura no tiene salidas de inventario completas; requiere revisión manual")
 
+    if cancelled_at is not None:
+        last_movement = db.scalar(select(func.max(InventoryMovement.created_at)).where(
+            InventoryMovement.product_id.in_(sold)))
+        if last_movement is not None and last_movement > cancelled_at:
+            raise ValueError("La anulación no puede preceder al último movimiento de inventario")
+
     for product_id, quantity in sorted(sold.items()):
         product = db.get(Product, product_id)
         if product is None:
@@ -46,14 +56,19 @@ def cancel_invoice(db: Session, actor: User, invoice_id: int, reason: str):
         if result > Decimal("99999999999.999"):
             raise HTTPException(status_code=400, detail=f"El reintegro excede el máximo de inventario para {product.name}")
         product.stock = result
-        db.add(InventoryMovement(product_id=product.id, user_id=user.id, invoice_id=invoice.id, movement_type="entry",
+        movement = InventoryMovement(product_id=product.id, user_id=user.id, invoice_id=invoice.id, movement_type="entry",
                                  quantity=quantity, previous_stock=previous, resulting_stock=result,
-                                 reason=f"Anulación {invoice.invoice_number}: {reason}"))
+                                 reason=f"Anulación {invoice.invoice_number}: {reason}")
+        if cancelled_at is not None:
+            movement.created_at = cancelled_at
+        db.add(movement)
     invoice.status = "cancelled"
-    invoice.cancelled_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    invoice.cancelled_at = cancelled_at or datetime.now(timezone.utc).replace(tzinfo=None)
+    if cancelled_at is not None:
+        invoice.updated_at = cancelled_at
     invoice.cancellation_reason = reason
     invoice.cancelled_by_user_id = user.id
     invoice.cancelled_by_name = user.full_name
-    db.commit()
+    finish_write(db)
     db.refresh(invoice)
     return serialize(invoice)
