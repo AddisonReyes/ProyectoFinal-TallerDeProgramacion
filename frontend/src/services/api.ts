@@ -1,4 +1,4 @@
-const baseUrl = typeof window === "undefined" ? (process.env.API_INTERNAL_URL ?? "http://localhost:8000") : (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000");
+const baseUrl = typeof window === "undefined" ? (process.env.API_INTERNAL_URL ?? "http://localhost:8000") : (process.env.NEXT_PUBLIC_USE_API_PROXY === "true" ? "" : (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"));
 let csrfToken: string | null = null;
 export function setCsrfToken(value: string | null) { csrfToken = value; }
 export type ValidationIssue = { loc: (string | number)[]; msg: string };

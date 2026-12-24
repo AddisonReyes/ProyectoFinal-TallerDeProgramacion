@@ -32,8 +32,10 @@ test("venta, comprobante, historial y anulación", async ({ page }) => {
   const invoiceNumber = (await page.locator('[role="status"]').filter({ hasText: "Venta emitida:" }).innerText()).match(/FAC-\d+/)?.[0];
   expect(invoiceNumber).toBeTruthy();
   const download = page.waitForEvent("download");
+  const pdfResponse = page.waitForResponse(response => /\/api\/invoices\/\d+\/pdf$/.test(response.url()));
   await page.getByRole("button", { name: "Descargar comprobante PDF" }).click();
   expect((await download).suggestedFilename()).toContain(".pdf");
+  expect((await pdfResponse).headers()["cache-control"]).toContain("no-store");
   await page.goto("/invoices");
   await page.getByRole("link", { name: invoiceNumber!, exact: true }).click();
   await expect(page.getByRole("heading", { name: invoiceNumber! })).toBeVisible();
@@ -47,8 +49,10 @@ test("venta, comprobante, historial y anulación", async ({ page }) => {
   await page.goto("/reports");
   await expect(page.getByRole("heading", { name: "Reportes" })).toBeVisible();
   const reportDownload = page.waitForEvent("download");
+  const exportResponse = page.waitForResponse(response => response.url().includes("/api/reports/export?"));
   await page.getByRole("button", { name: "CSV" }).click();
   expect((await reportDownload).suggestedFilename()).toContain(".csv");
+  expect((await exportResponse).headers()["cache-control"]).toContain("no-store");
 });
 
 test("navegación de módulos en escritorio y móvil", async ({ page }) => {

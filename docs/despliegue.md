@@ -12,3 +12,46 @@ docker compose --env-file .env.production -f docker-compose.prod.yml exec backen
 docker compose --env-file .env.production -f docker-compose.prod.yml ps
 ```
 Cree el administrador solo en la instalación inicial. Para iniciar también el proxy opcional, agregue `-f docker-compose.proxy.yml` después de `-f docker-compose.prod.yml` en cada comando Compose; esto publica los puertos 80 y 443. La emisión de certificados requiere DNS y acceso público y no se ha verificado en esta auditoría. No use `down -v` ni comparta el volumen de desarrollo o los volúmenes de certificados. Configure limitación de solicitudes en el proxy: el límite de login de la aplicación es por IP directa y por proceso. Revise los [respaldos](respaldo-y-recuperacion.md) antes de operar.
+
+## Railway: backend FastAPI con SQLite
+
+Configure un servicio desde este repositorio con **Root Directory** `/backend` y `RAILWAY_DOCKERFILE_PATH=Dockerfile.prod`. No sustituya el comando de inicio del Dockerfile. Configure un volumen persistente montado exactamente en `/data` y un único proceso o réplica para SQLite.
+
+| Variable de Railway | Valor |
+| --- | --- |
+| `DATABASE_URL` | `sqlite:////data/pos.db` |
+| `RAILWAY_MIGRATE_ON_START` | `1`; activa el mismo arranque cuando se prueba fuera de Railway |
+| `RAILWAY_RUN_UID` | `0`, para preparar el volumen montado por Railway |
+| `JWT_SECRET` | Secreto aleatorio exclusivo de al menos 32 bytes |
+| `CORS_ORIGINS` | Origen HTTPS exacto del frontend, por ejemplo `https://pos.example.com` |
+| `COOKIE_SECURE` | `true` |
+| `JWT_EXPIRE_MINUTES` | Opcional; por defecto `60` |
+| `ESTABLISHMENT_NAME` | Opcional; nombre del establecimiento |
+| `PORT` | Proporcionado por Railway; no es necesario fijarlo manualmente |
+
+El volumen se monta al iniciar, no durante pre-deploy. El entrypoint reconoce `RAILWAY_ENVIRONMENT`, proporcionado por Railway, y aplica migraciones en cada arranque; también puede habilitarse fuera de Railway mediante `RAILWAY_MIGRATE_ON_START=1`. Comprueba que `/data` sea un punto de montaje y que la URL corresponda a `/data/pos.db`; si falta el volumen, detiene el arranque. Con UID 0 cambia el propietario del directorio y de los archivos SQLite conocidos al UID/GID 10001, ajusta el directorio a modo 700 y abandona root antes de ejecutar Alembic y Uvicorn. No cambia recursivamente otros archivos. Configure `RAILWAY_RUN_UID=0` para que Railway pueda preparar el volumen; los procesos de aplicación y migración funcionan luego sin privilegios. Si el volumen ya permite escribir al UID 10001, también puede ejecutarse sin root. En cualquier otro caso el servicio falla sin iniciar.
+
+Antes de cada actualización respalde la base con la API de backup SQLite y verifique la copia; una migración fallida impide el inicio y no sustituye un plan de restauración. No comparta el volumen entre instancias ni inicie migraciones concurrentes. Railway puede interrumpir brevemente el servicio durante un despliegue con volumen. Configure el healthcheck `/api/health` y el dominio HTTPS público del servicio. La [documentación de volúmenes de Railway](https://docs.railway.com/volumes) explica el montaje y sus permisos; la [selección del Dockerfile](https://docs.railway.com/builds/dockerfiles) describe `RAILWAY_DOCKERFILE_PATH`.
+
+La primera instalación no crea credenciales. Desde una consola autorizada del servicio, ejecute una sola vez `python -m app.create_admin` como usuario `app`; por ejemplo, si la consola se abre como root: `su -s /bin/sh app -c '/opt/venv/bin/python -m app.create_admin'`. No almacene la contraseña en variables de entorno, archivos versionados ni comandos de CI.
+
+## Vercel: frontend Next.js y proxy
+
+Configure el proyecto con **Root Directory** `frontend` y el framework Next.js. Defina estas variables para cada entorno de Vercel:
+
+| Variable de Vercel | Valor |
+| --- | --- |
+| `NEXT_PUBLIC_USE_API_PROXY` | `true` |
+| `API_PROXY_TARGET` | Origen HTTPS de Railway, por ejemplo `https://servicio.up.railway.app`, sin ruta ni barra final obligatoria |
+
+Ambas variables se utilizan en la compilación; vuelva a compilar al cambiarlas. `API_PROXY_TARGET` no es una credencial: su origen aparece en la configuración de rutas generada. No configure secretos como variables `NEXT_PUBLIC_*`. El navegador llama a `/api/*` en el dominio Vercel y el rewrite reenvía el método, consulta, cuerpo y cabeceras al backend. La cookie `pos_session` se establece para el host visible de Vercel, con HttpOnly, Secure y SameSite=Lax; la aplicación envía el CSRF obtenido en login o `/me`. El backend devuelve `Cache-Control: private, no-store, max-age=0` también para errores y descargas. No active caché de rewrites ni añada cabeceras CDN que la contradigan. Consulte la [configuración del directorio raíz en Vercel](https://vercel.com/docs/builds/configure-a-build) y las [cabeceras de caché](https://vercel.com/docs/caching/cache-control-headers).
+
+Agregue a `CORS_ORIGINS` el origen HTTPS exacto de cada frontend autorizado; no use `*` ni patrones de preview. Cada dominio preview que necesite iniciar sesión requiere estar permitido explícitamente y debe usar un entorno de backend y base de datos adecuados. El backend Railway sigue siendo accesible directamente: mantenga las verificaciones de sesión, Origin y CSRF y restrinja su acceso a nivel de red cuando sea posible.
+
+### Limitación de intentos y proxies
+
+Uvicorn arranca con `--no-proxy-headers`, y la aplicación no confía en `X-Forwarded-For` ni en cabeceras que pueda enviar un cliente. Por ello el limitador existente cuenta cinco intentos por minuto por IP del **proxy inmediato**, no necesariamente por usuario final. Varios usuarios pueden compartir el límite detrás de Railway/Vercel; además el contador es en memoria y se reinicia con el proceso. Configure una política adicional de rate limiting en el firewall de Vercel y proteja también la URL directa de Railway; el control en Vercel no cubre peticiones que la omiten. No confíe en una cabecera de IP sin una cadena de proxies autenticada y restricciones de acceso verificadas.
+
+### Validación después de autorizar el despliegue
+
+Desde el dominio HTTPS de Vercel, compruebe login, recarga, cierre de sesión, ventas, PDF y CSV. En la red del navegador verifique `Origin`, `Cookie`, `Set-Cookie`, `X-CSRF-Token` y `Cache-Control`, incluyendo respuestas 401/403. Intente una escritura sin CSRF y otra con un Origin no autorizado: deben rechazarse. Confirme que una sesión cerrada no se pueda reutilizar y que las respuestas privadas no se sirvan desde caché. Los rewrites y cabeceras se prueban localmente en este repositorio, pero su comportamiento real en Railway y Vercel requiere una comprobación tras el despliegue autorizado.
